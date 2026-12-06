@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-mono: "Cascadia Mono", "SF Mono", Consolas, ui-monospace, monospace;
+
+  --color-bg: #f3f5f8;
+  --color-card: #ffffff;
+  --color-ink: #172033;
+  --color-muted: #5f6879;
+  --color-line: #e0e4eb;
+
+  --color-primary: #1d3a6b;
+  --color-primary-dark: #142a4f;
+  --color-primary-soft: #e7edf7;
+
+  --color-ok: #23704a;
+  --color-ok-soft: #e3f1e8;
+  --color-warn: #9a5b0b;
+  --color-warn-soft: #faf0dc;
+  --color-bad: #b03a2e;
+  --color-bad-soft: #f8e6e3;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-bg font-sans text-[15px] leading-relaxed text-ink antialiased;
+  }
+  h1,
+  h2 {
+    @apply font-serif font-normal tracking-tight;
+  }
+  ::selection {
+    @apply bg-primary/15;
+  }
+}
+
+@layer components {
+  /* përdorim: className="btn btn-primary" */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors
+      focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2
+      disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-primary text-white hover:bg-primary-dark;
+  }
+  .btn-secondary {
+    @apply border border-line bg-card text-ink hover:border-primary/40 hover:bg-primary-soft/50;
+  }
+  .btn-sm {
+    @apply px-2.5 py-1 text-[13px];
+  }
+  .card {
+    @apply rounded-lg border border-line bg-card;
+  }
+  .chip {
+    @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
+  }
+  .addr {
+    @apply font-mono text-[12.5px] text-muted;
+  }
+  .table-plain {
+    @apply w-full border-collapse text-left;
+  }
+  .table-plain th {
+    @apply border-b border-line bg-bg/60 px-4 py-2.5 text-xs font-medium uppercase tracking-wider text-muted;
+  }
+  .table-plain td {
+    @apply border-b border-line px-4 py-3 align-middle;
+  }
+  .table-plain tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  .select {
+    @apply rounded-md border border-line bg-card px-2 py-1 text-sm focus:border-primary focus:outline-none disabled:bg-bg disabled:text-muted;
+  }
+}

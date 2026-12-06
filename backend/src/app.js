@@ -1,0 +1,73 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import { createAuthRouter } from './routes/auth.js';
+import { createSemsRouter } from './routes/sems.js';
+import { limiter, noStore, requireJsonForMutations } from './middleware/security.js';
+import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { NonceStore } from './services/nonceStore.js';
+import { AuditLog } from './services/auditLog.js';
+import { SemsStore } from './services/semsStore.js';
+import { SessionRevocations } from './services/sessionRevocations.js';
+
+/** Ndërton varësitë e aplikacionit (të injektueshme për testet). */
+export function createDeps(config, blockchain, overrides = {}) {
+  return {
+    config,
+    blockchain,
+    nonceStore: new NonceStore({ ttlMs: config.nonceTtlMs }),
+    auditLog: new AuditLog(),
+    sems: new SemsStore(),
+    revocations: new SessionRevocations(),
+    ...overrides,
+  };
+}
+
+export function createApp(deps) {
+  const { config } = deps;
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+
+  // API e pastër JSON: CSP më e rreptë e mundshme.
+  app.use(
+    helmet({
+      contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+      crossOriginResourcePolicy: { policy: 'same-site' },
+      hsts: config.isProduction,
+    }),
+  );
+  app.use(
+    cors({
+      // Lejohet VETËM origjina e saktë e frontend-it (process.env.FRONTEND_URL);
+      // çdo origjinë tjetër nuk merr asnjë header CORS.
+      origin: (origin, cb) => cb(null, origin === config.frontendUrl ? config.frontendUrl : false),
+      credentials: true,
+      methods: ['GET', 'POST'],
+      allowedHeaders: ['Content-Type'],
+      maxAge: 600,
+    }),
+  );
+  app.use(express.json({ limit: '10kb', strict: true }));
+  app.use(cookieParser());
+  app.use('/api', noStore, requireJsonForMutations);
+
+  app.get('/api/health', (req, res) => res.json({ status: 'ok', chainMode: deps.blockchain.mode }));
+  app.get('/api/config', (req, res) =>
+    res.json({
+      chainId: config.chainId,
+      contractAddress: config.contractAddress,
+      mockChain: config.mockChain,
+      domain: config.siweDomain,
+    }),
+  );
+
+  app.use('/api/auth', limiter(config.authRateLimit), createAuthRouter(deps));
+  app.use('/api/sems', limiter(config.apiRateLimit), createSemsRouter(deps));
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

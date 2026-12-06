@@ -1,0 +1,50 @@
+import dotenv from 'dotenv';
+import { loadConfig } from './config/index.js';
+import { createBlockchain } from './services/blockchain.js';
+import { createApp, createDeps } from './app.js';
+
+dotenv.config({ quiet: true });
+
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  console.error(`\n✖ Konfigurim i pavlefshëm: ${err.message}\n  Shiko backend/.env.example\n`);
+  process.exit(1);
+}
+
+const blockchain = createBlockchain(config);
+
+if (config.mockChain) {
+  const bar = '═'.repeat(72);
+  console.warn(`\n${bar}\n  ⚠  MODALITETI MOCK_CHAIN ËSHTË AKTIV — blockchain-i simulohet në memorie!`);
+  console.warn('     Rolet NUK lexohen nga Sepolia. Përdore VETËM për demo/teste lokale.');
+  console.warn(`     Studentë:   ${config.mockStudents.join(', ')}`);
+  console.warn(`     Profesorë:  ${config.mockProfessors.join(', ')}\n${bar}\n`);
+} else {
+  try {
+    await blockchain.verifyDeployment();
+    console.log(`✔ ChainAuth u verifikua në ${config.contractAddress} (Chain ID ${config.chainId})`);
+  } catch (err) {
+    console.error(`✖ Verifikimi i kontratës dështoi: ${err.message}`);
+    process.exit(1);
+  }
+}
+
+const deps = createDeps(config, blockchain);
+deps.nonceStore.start();
+const app = createApp(deps);
+
+const server = app.listen(config.port, () => {
+  console.log(`✔ SEMS backend po dëgjon në http://localhost:${config.port}  (frontend: ${config.frontendUrl}, mode: ${blockchain.mode})`);
+});
+
+async function shutdown(signal) {
+  console.log(`\n${signal} — po mbyllet serveri...`);
+  deps.nonceStore.stop();
+  server.close();
+  await blockchain.close();
+  process.exit(0);
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

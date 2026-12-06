@@ -1,0 +1,13 @@
+{
+  "name": "sems-contracts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ChainAuth.sol — kompilimi lokal dhe eksportimi i ABI-së (opsional; publikimi bëhet me Remix IDE)",
+  "type": "module",
+  "scripts": {
+    "compile": "node scripts/compile.js"
+  },
+  "devDependencies": {
+    "solc": "^0.8.28"
+  }
+}
