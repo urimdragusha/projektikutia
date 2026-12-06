@@ -18,6 +18,7 @@ const set = (text, key, value) => text.replace(new RegExp(`^${key}=.*$`, 'm'), `
 let env = readFileSync(join(root, 'backend', '.env.example'), 'utf8');
 env = set(env, 'JWT_SECRET', randomBytes(48).toString('hex'));
 env = set(env, 'MOCK_CHAIN', 'true');
+env = set(env, 'DATA_ENCRYPTION_KEY', randomBytes(32).toString('hex'));
 writeFileSync(envPath, env);
 
 console.log('[OK] backend/.env u krijua (modaliteti DEMO: MOCK_CHAIN=true).');

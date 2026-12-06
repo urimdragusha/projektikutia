@@ -35,10 +35,22 @@ function lectureDate(i) {
 
 /** Gjendja e SEMS në memorie: studentët, notat, vijueshmëria dhe paraqitja e provimeve. */
 export class SemsStore {
-  constructor() {
+  /** storage (opsional) = EncryptedFile: nëse ekziston, gjendja ngarkohet prej tij dhe ruhet pas çdo ndryshimi. */
+  constructor({ storage = null } = {}) {
+    this.storage = storage;
+    this.ready = false;
     this.students = [];
     this.usedDigests = new Set(); // nënshkrimet e përdorura (kundër replay)
     this.lectures = {}; // kodi i lëndës => [{ n, date, present: Set<studentId> }]
+
+    const saved = storage?.load() ?? null;
+    if (saved) this.#restore(saved);
+    else this.#seed();
+    this.ready = true;
+    if (!saved) this.#changed();
+  }
+
+  #seed() {
     for (const [name, wallet, grades, registered] of SEED) this.#add(name, wallet, grades, registered);
 
     for (const c of COURSES) {
@@ -48,6 +60,41 @@ export class SemsStore {
         return { n, date: lectureDate(i), present };
       });
     }
+  }
+
+  /** Gjendja si JSON i thjeshtë (Set → array) për ruajtje të enkriptuar. */
+  snapshot() {
+    return {
+      version: 1,
+      students: this.students.map((s) => ({ ...s, registered: [...s.registered] })),
+      lectures: Object.fromEntries(
+        Object.entries(this.lectures).map(([code, list]) => [code, list.map((l) => ({ ...l, present: [...l.present] }))]),
+      ),
+      usedDigests: [...this.usedDigests],
+    };
+  }
+
+  #restore(data) {
+    this.students = data.students.map((s) => ({ ...s, registered: new Set(s.registered) }));
+    this.lectures = Object.fromEntries(
+      Object.entries(data.lectures).map(([code, list]) => [code, list.map((l) => ({ ...l, present: new Set(l.present) }))]),
+    );
+    this.usedDigests = new Set(data.usedDigests);
+  }
+
+  #changed() {
+    if (this.ready) this.storage?.save(this.snapshot());
+  }
+
+  /** Provat e notave të ruajtura — përdoren për të rindërtuar ankorimet në modalitetin mock pas rinisjes. */
+  proofs() {
+    const list = [];
+    for (const s of this.students) {
+      for (const g of Object.values(s.grades)) {
+        if (g.proof?.txHash) list.push({ digest: g.proof.digest, professor: g.by, anchoredAt: g.proof.anchoredAt, mock: g.proof.mock });
+      }
+    }
+    return list;
   }
 
   #add(name, wallet, grades = {}, registered = []) {
@@ -62,6 +109,7 @@ export class SemsStore {
       registered: new Set([...COURSES.filter((c) => grades[c.code] != null).map((c) => c.code), ...registered]),
     };
     this.students.push(student);
+    this.#changed();
     return student;
   }
 
@@ -156,6 +204,7 @@ export class SemsStore {
     const s = this.assertGradable(studentId, grade);
     s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at: new Date().toISOString(), proof };
     if (proof) this.usedDigests.add(proof.digest);
+    this.#changed();
     return s;
   }
 
@@ -167,6 +216,7 @@ export class SemsStore {
     const list = this.lectures[PROFESSOR_COURSE];
     const lecture = { n: list.length + 1, date: new Date().toISOString(), present: new Set() };
     list.push(lecture);
+    this.#changed();
     return lecture.n;
   }
 
@@ -176,6 +226,7 @@ export class SemsStore {
     const s = this.#student(studentId);
     if (present) lecture.present.add(s.id);
     else lecture.present.delete(s.id);
+    this.#changed();
   }
 
   setRegistration(address, code, register) {
@@ -186,5 +237,6 @@ export class SemsStore {
     }
     if (register) s.registered.add(c.code);
     else s.registered.delete(c.code);
+    this.#changed();
   }
 }

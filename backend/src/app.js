@@ -10,6 +10,7 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { NonceStore } from './services/nonceStore.js';
 import { AuditLog } from './services/auditLog.js';
 import { SemsStore } from './services/semsStore.js';
+import { EncryptedFile } from './services/encryptedStorage.js';
 import { SessionRevocations } from './services/sessionRevocations.js';
 
 /** Ndërton varësitë e aplikacionit (të injektueshme për testet). */
@@ -19,7 +20,7 @@ export function createDeps(config, blockchain, overrides = {}) {
     blockchain,
     nonceStore: new NonceStore({ ttlMs: config.nonceTtlMs }),
     auditLog: new AuditLog(),
-    sems: new SemsStore(),
+    sems: new SemsStore({ storage: config.dataEncryptionKey ? new EncryptedFile({ path: config.dataFile, key: config.dataEncryptionKey }) : null }),
     revocations: new SessionRevocations(),
     ...overrides,
   };

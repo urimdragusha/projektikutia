@@ -132,6 +132,11 @@ export class MockChainAuth {
     return this.anchors.get(digest) ?? null;
   }
 
+  /** Rindërton ankorimet e ruajtura (mock jeton në memorie) pas rinisjes së serverit. */
+  restoreAnchor(digest, professor, anchoredAt) {
+    this.anchors.set(digest, { professor: ethers.getAddress(professor), anchoredAt: Math.floor(new Date(anchoredAt).getTime() / 1000) });
+  }
+
   async verifyDeployment() {}
   async close() {}
 }

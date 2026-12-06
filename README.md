@@ -99,6 +99,22 @@ Profesori                     Backend                                 ChainAuth 
 
 ---
 
+## DAR — ruajtje e enkriptuar (Data At Rest)
+
+Gjendja e SEMS (studentët, notat dhe provat e tyre, paraqitjet, vijueshmëria, nënshkrimet e përdorura) ruhet në **një skedar të vetëm të enkriptuar**
+`backend/data/sems.dar` — AES-256-GCM, pa databazë shtesë. Së bashku me TAR-in (hash-i i notës në blockchain) kjo jep ndarjen:
+të dhënat personale jashtë zinxhirit dhe të enkriptuara, prova kriptografike on-chain.
+
+- Çelësi është `DATA_ENCRYPTION_KEY` (64 hex) te `backend\.env`. `start.bat` e gjeneron automatikisht te konfigurimi i parë.
+  **Nëse `.env` ekziston që më parë**, shto vetë një rresht: `DATA_ENCRYPTION_KEY=` + rezultati i
+  `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Pa çelës të dhënat mbeten vetëm në memorie.
+- Nëse çelësi është i gabuar ose skedari është ndryshuar, serveri **nuk niset** (dhe nuk fshin asgjë) — GCM zbulon çdo ndryshim.
+- Mos e humb çelësin: pa të skedari nuk hapet. Mos i bëj commit `.env` as `backend/data/` (janë në `.gitignore`).
+- Në modalitetin mock ankorimet rindërtohen nga skedari pas rinisjes, kështu që kredencialet vazhdojnë të dalin `VERIFIED`.
+- Sesionet, nonce-t dhe sesionet e revokuara mbeten qëllimisht vetëm në memorie.
+
+---
+
 ## Publikimi i `ChainAuth.sol` në Sepolia (opsionale)
 
 1. Hap **https://remix.ethereum.org**, krijo `ChainAuth.sol` dhe ngjit përmbajtjen e `/contracts/ChainAuth.sol`.
@@ -136,9 +152,9 @@ Hap **http://localhost:5173** (saktësisht `localhost` — domain-i duhet të p�
 cd backend; npm test
 ```
 
-19 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
+21 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
 Kill-Switch në mes të sesionit, studenti nuk mund të vendosë nota, paraqitja e provimit dhe vijueshmëria, nota e profesorit i shfaqet studentit,
-logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe nota EIP-712 (ankorim, kredencial i manipuluar, nënshkrim i huaj / i skaduar / i ripërdorur, Kill-Switch pas ankorimit).
+logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe nota EIP-712 (ankorim, kredencial i manipuluar, nënshkrim i huaj / i skaduar / i ripërdorur, Kill-Switch pas ankorimit) dhe ruajtja e enkriptuar DAR (rinisje, çelës i gabuar, skedar i ndryshuar).
 
 ## API
 
@@ -159,9 +175,9 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe n
 
 ## Kufizime të PoC-së
 
-- Notat, vijueshmëria, paraqitjet, nonce-t dhe sesionet e revokuara janë në memorie (humbasin në rinisje).
+- Sesionet, nonce-t dhe sesionet e revokuara janë në memorie (humbasin në rinisje). Të dhënat akademike ruhen në skedarin e enkriptuar DAR vetëm nëse `DATA_ENCRYPTION_KEY` është vendosur.
 - Çdo profesor jep të njëjtën lëndë (*Teknologjitë Blockchain*); lidhja portofol → student është në backend.
-- Në modalitetin mock, dy portofolat demo janë gjithmonë të regjistruar; ankorimet mock jetojnë në memorie, kështu që pas rinisjes kredencialet e vjetra nuk janë më `VERIFIED` (në Sepolia vazhdojnë të verifikohen).
+- Në modalitetin mock, dy portofolat demo janë gjithmonë të regjistruar; ankorimet mock rindërtohen nga skedari DAR (pa `DATA_ENCRYPTION_KEY` humbasin në rinisje; në Sepolia vazhdojnë të verifikohen gjithmonë).
 - Notat e të dhënave fillestare (seed) nuk janë të nënshkruara; vetëm notat e vendosura nga profesori kanë kredencial.
 - Frontend-i përdor paketën `qrcode` (shtohet automatikisht nga `npm install`).
 - Të gjithë emrat e studentëve janë fiktivë.

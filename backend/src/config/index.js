@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { ethers } from 'ethers';
 import { DEMO_PROFESSOR, DEMO_STUDENT } from '../demoWallets.js';
 
@@ -75,6 +76,11 @@ export function loadConfig(env = process.env) {
   }
   if (relayerPrivateKey && !relayerPrivateKey.startsWith('0x')) relayerPrivateKey = `0x${relayerPrivateKey}`;
 
+  const dataKey = (env.DATA_ENCRYPTION_KEY || '').trim();
+  if (dataKey && !/^[0-9a-fA-F]{64}$/.test(dataKey)) {
+    throw new Error('DATA_ENCRYPTION_KEY duhet të jetë 64 karaktere hex (32 byte). Gjenero: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
+  }
+
   return Object.freeze({
     nodeEnv,
     isProduction,
@@ -86,6 +92,9 @@ export function loadConfig(env = process.env) {
     rpcUrl,
     rpcTimeoutMs: int(env.RPC_TIMEOUT_MS, 8000),
     relayerPrivateKey: mockChain ? '' : relayerPrivateKey,
+    // DAR: pa çelës të dhënat mbeten vetëm në memorie.
+    dataEncryptionKey: dataKey,
+    dataFile: env.DATA_FILE || fileURLToPath(new URL('../../data/sems.dar', import.meta.url)),
     contractAddress: ethers.isAddress(contractAddress) ? ethers.getAddress(contractAddress) : null,
     mockChain,
     // Portofolat demo janë gjithmonë të regjistruar në mock; shto të tjerët me MOCK_STUDENTS / MOCK_PROFESSORS.

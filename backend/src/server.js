@@ -31,7 +31,21 @@ if (config.mockChain) {
   }
 }
 
-const deps = createDeps(config, blockchain);
+let deps;
+try {
+  deps = createDeps(config, blockchain);
+} catch (err) {
+  console.error(`✖ Të dhënat e ruajtura (DAR) nuk u ngarkuan: ${err.message}\n  Skedari: ${config.dataFile} — nuk u fshi asgjë.`);
+  process.exit(1);
+}
+if (config.dataEncryptionKey) {
+  console.log(`✔ DAR aktiv: të dhënat ruhen të enkriptuara (AES-256-GCM) te ${config.dataFile}`);
+} else {
+  console.warn('⚠ DATA_ENCRYPTION_KEY mungon — të dhënat mbeten vetëm në memorie (humbasin në rinisje).');
+}
+if (blockchain.mode === 'mock') {
+  for (const p of deps.sems.proofs()) if (p.mock) blockchain.restoreAnchor(p.digest, p.professor, p.anchoredAt);
+}
 deps.nonceStore.start();
 const app = createApp(deps);
 

@@ -6,3 +6,4 @@ dist/
 *.log
 .DS_Store
 test-wallets.txt
+backend/data/
