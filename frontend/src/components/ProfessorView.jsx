@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { formatDate, formatDateTime, shortAddress } from '../lib/format.js';
+import { DEMO_WALLETS } from '../lib/demoWallets.js';
+import { ensureSepolia, signTypedData, signTypedDataWithDemoWallet, walletErrorMessage } from '../lib/wallet.js';
+import { ProofBadge } from './Credential.jsx';
 import { Chip, Stat, Table, Tabs } from './ui.jsx';
 
 const TABS = [
@@ -8,7 +11,7 @@ const TABS = [
 ];
 const GRADES = [5, 6, 7, 8, 9, 10];
 
-export default function ProfessorView({ data, me, act }) {
+export default function ProfessorView({ data, me, via, act }) {
   const [tab, setTab] = useState('grades');
   const registered = data.students.filter((s) => s.registered).length;
   const held = data.lectures.length;
@@ -33,16 +36,18 @@ export default function ProfessorView({ data, me, act }) {
         <Tabs tabs={TABS} active={tab} onChange={setTab} />
       </div>
       <div className="mt-6">
-        {tab === 'grades' ? <Grades data={data} me={me} act={act} /> : <Attendance data={data} act={act} />}
+        {tab === 'grades' ? <Grades data={data} me={me} via={via} act={act} /> : <Attendance data={data} act={act} />}
       </div>
     </>
   );
 }
 
-function Grades({ data, me, act }) {
+function Grades({ data, me, via, act }) {
   return (
     <>
-      <p className="mb-4 text-sm text-muted">Nota vendoset vetëm për studentët që e kanë paraqitur provimin.</p>
+      <p className="mb-4 text-sm text-muted">
+        Nota vendoset vetëm për studentët që e kanë paraqitur provimin. Çdo notë nënshkruhet me portofolin tënd (EIP-712) dhe hash-i i saj ankorohet në blockchain.
+      </p>
       <Table>
         <thead>
           <tr>
@@ -55,7 +60,7 @@ function Grades({ data, me, act }) {
         </thead>
         <tbody>
           {data.students.map((s) => (
-            <GradeRow key={`${s.id}-${s.grade.value}-${s.registered}`} student={s} held={data.lectures.length} me={me} act={act} />
+            <GradeRow key={`${s.id}-${s.grade.value}-${s.registered}`} student={s} held={data.lectures.length} me={me} via={via} act={act} />
           ))}
         </tbody>
       </Table>
@@ -63,16 +68,39 @@ function Grades({ data, me, act }) {
   );
 }
 
-function GradeRow({ student, held, me, act }) {
+function GradeRow({ student, held, me, via, act }) {
   const current = student.grade.value;
   const [draft, setDraft] = useState(current ?? '');
   const [saving, setSaving] = useState(false);
+  const [signError, setSignError] = useState(null);
   const dirty = draft !== '' && Number(draft) !== current;
 
+  /** 1) serveri përgatit mesazhin EIP-712  2) profesori e nënshkruan në portofol  3) serveri verifikon dhe ankoron. */
   async function save() {
     setSaving(true);
-    await act('/sems/grade', { studentId: student.id, grade: Number(draft) });
-    setSaving(false);
+    setSignError(null);
+    const grade = Number(draft);
+    try {
+      const typed = await act('/sems/grade/prepare', { studentId: student.id, grade });
+      if (!typed) return;
+      let signature;
+      try {
+        // Pas rifreskimit të faqes `via` humbet; portofoli demo njihet nga adresa.
+        const demo = via !== 'metamask' ? DEMO_WALLETS.find((w) => w.address === me) : null;
+        if (demo) {
+          signature = await signTypedDataWithDemoWallet(demo.privateKey, typed);
+        } else {
+          await ensureSepolia();
+          signature = await signTypedData(me, typed);
+        }
+      } catch (err) {
+        setSignError(walletErrorMessage(err, 'nënshkrimin'));
+        return;
+      }
+      await act('/sems/grade', { studentId: student.id, grade, timestamp: typed.message.timestamp, signature });
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -105,10 +133,11 @@ function GradeRow({ student, held, me, act }) {
           </select>
           {dirty && (
             <button className="btn btn-primary btn-sm" disabled={saving} onClick={save}>
-              {saving ? 'Duke ruajtur…' : 'Ruaj'}
+              {saving ? 'Duke nënshkruar…' : 'Nënshkruaj & ruaj'}
             </button>
           )}
         </div>
+        {signError && <p className="mt-1 text-xs text-bad">{signError}</p>}
       </td>
       <td className="text-sm text-muted">
         {student.grade.by ? (
@@ -117,6 +146,9 @@ function GradeRow({ student, held, me, act }) {
               {student.grade.by === me ? 'nga ti' : shortAddress(student.grade.by)}
             </span>{' '}
             · {formatDateTime(student.grade.at)}
+            <span className="mt-1 block">
+              <ProofBadge grade={student.grade} />
+            </span>
           </>
         ) : (
           '—'

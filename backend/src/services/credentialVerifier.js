@@ -1,0 +1,74 @@
+import { ethers } from 'ethers';
+import { badRequest, HttpError } from '../utils/errors.js';
+import { COURSES } from './semsStore.js';
+import { buildGradeMessage, gradeDigest, gradeDomain, recoverGradeSigner } from './gradeProof.js';
+
+/**
+ * Verifikim publik (pa kyçje) i një note të nënshkruar.
+ * Kredenciali = { student, course, grade, timestamp, signature } — e ndan vetë studenti (link/QR).
+ *
+ *   VERIFIED    — hash-i është ankoruar në kontratë nga i njëjti nënshkrues (profesor në atë moment)
+ *   SIGNED_ONLY — nënshkrimi është i vlefshëm dhe nënshkruesi është profesor tani, por s'ka ankorim
+ *   INVALID     — nënshkrim i gabuar, nota e ndryshuar, ose nënshkruesi nuk është/nuk ka qenë profesor
+ */
+export async function verifyCredential({ config, blockchain }, payload) {
+  const { student, course, grade, timestamp, signature } = payload ?? {};
+  const courseInfo = COURSES.find((c) => c.code === course);
+  if (
+    !ethers.isAddress(student) ||
+    !courseInfo ||
+    !Number.isInteger(grade) ||
+    grade < 5 ||
+    grade > 10 ||
+    !Number.isInteger(timestamp) ||
+    timestamp <= 0 ||
+    typeof signature !== 'string' ||
+    signature.length > 200
+  ) {
+    throw badRequest('INVALID_CREDENTIAL', 'Kredenciali i notës është i paplotë ose i pavlefshëm.');
+  }
+
+  const domain = gradeDomain(config);
+  const message = buildGradeMessage({ student, courseCode: course, grade, timestamp });
+  const digest = gradeDigest(domain, message);
+
+  const base = {
+    digest,
+    course: { code: courseInfo.code, name: courseInfo.name },
+    grade,
+    student: message.student,
+    signedAt: new Date(timestamp * 1000).toISOString(),
+    network: { chainId: config.chainId, contractAddress: config.contractAddress, mock: config.mockChain },
+  };
+
+  let signer;
+  try {
+    signer = recoverGradeSigner(domain, message, signature);
+  } catch (err) {
+    if (err instanceof HttpError) return { ...base, status: 'INVALID', reason: 'Nënshkrimi nuk lexohet.' };
+    throw err;
+  }
+
+  const [anchor, roleNow] = await Promise.all([blockchain.getAnchor(digest), blockchain.getRole(signer)]); // 503 nëse RPC bie
+  const anchoredBySigner = Boolean(anchor) && anchor.professor === signer;
+  const signerIsProfessorNow = roleNow === 'PROFESSOR';
+
+  let status = 'INVALID';
+  let reason = 'Nënshkruesi nuk është profesor i autorizuar, ose nota është ndryshuar pas nënshkrimit.';
+  if (anchoredBySigner) {
+    status = 'VERIFIED';
+    reason = null;
+  } else if (signerIsProfessorNow) {
+    status = 'SIGNED_ONLY';
+    reason = 'Nënshkrimi është i vlefshëm, por hash-i nuk është ankoruar ende në blockchain.';
+  }
+
+  return {
+    ...base,
+    status,
+    reason,
+    signer,
+    signerIsProfessorNow,
+    anchor: anchor ? { professor: anchor.professor, anchoredAt: new Date(anchor.anchoredAt * 1000).toISOString() } : null,
+  };
+}

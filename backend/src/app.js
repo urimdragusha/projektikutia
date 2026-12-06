@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { createAuthRouter } from './routes/auth.js';
 import { createSemsRouter } from './routes/sems.js';
+import { createVerifyRouter } from './routes/verify.js';
 import { limiter, noStore, requireJsonForMutations } from './middleware/security.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { NonceStore } from './services/nonceStore.js';
@@ -60,11 +61,13 @@ export function createApp(deps) {
       chainId: config.chainId,
       contractAddress: config.contractAddress,
       mockChain: config.mockChain,
+      anchoring: deps.blockchain.canAnchor,
       domain: config.siweDomain,
     }),
   );
 
   app.use('/api/auth', limiter(config.authRateLimit), createAuthRouter(deps));
+  app.use('/api/verify', limiter(config.apiRateLimit), createVerifyRouter(deps));
   app.use('/api/sems', limiter(config.apiRateLimit), createSemsRouter(deps));
 
   app.use(notFoundHandler);

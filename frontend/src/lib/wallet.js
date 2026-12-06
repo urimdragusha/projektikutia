@@ -97,3 +97,31 @@ export function validateSiweChallenge(challenge, address, expectedChainId) {
   if (!lines.includes(`Chain ID: ${expectedChainId}`)) throw new WalletError('Chain ID në mesazh nuk është Sepolia.');
   if (!lines.includes(`Nonce: ${challenge.nonce}`)) throw new WalletError('Nonce në mesazh nuk përputhet.');
 }
+
+/**
+ * EIP-712 (eth_signTypedData_v4) — profesori nënshkruan notën. Portofoli e shfaq mesazhin e strukturuar
+ * (student, lëndë, notë, kohë), jo një varg hex të pakuptueshëm.
+ */
+export async function signTypedData(address, { domain, types, primaryType, message }) {
+  const eth = requireEthereum();
+  const payload = {
+    types: {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' },
+      ],
+      ...types,
+    },
+    primaryType,
+    domain,
+    message,
+  };
+  return eth.request({ method: 'eth_signTypedData_v4', params: [address, JSON.stringify(payload)] });
+}
+
+/** Njëlloj si më sipër, por me portofol demo (çelës lokal). */
+export function signTypedDataWithDemoWallet(privateKey, { domain, types, message }) {
+  return new Wallet(privateKey).signTypedData(domain, types, message);
+}

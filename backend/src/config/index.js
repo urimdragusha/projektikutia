@@ -69,6 +69,12 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  let relayerPrivateKey = (env.RELAYER_PRIVATE_KEY || '').trim();
+  if (relayerPrivateKey && !/^(0x)?[0-9a-fA-F]{64}$/.test(relayerPrivateKey)) {
+    throw new Error('RELAYER_PRIVATE_KEY duhet të jetë çelës privat 64-hex (opsional; vetëm për ankorimin e notave).');
+  }
+  if (relayerPrivateKey && !relayerPrivateKey.startsWith('0x')) relayerPrivateKey = `0x${relayerPrivateKey}`;
+
   return Object.freeze({
     nodeEnv,
     isProduction,
@@ -79,6 +85,7 @@ export function loadConfig(env = process.env) {
     chainId,
     rpcUrl,
     rpcTimeoutMs: int(env.RPC_TIMEOUT_MS, 8000),
+    relayerPrivateKey: mockChain ? '' : relayerPrivateKey,
     contractAddress: ethers.isAddress(contractAddress) ? ethers.getAddress(contractAddress) : null,
     mockChain,
     // Portofolat demo janë gjithmonë të regjistruar në mock; shto të tjerët me MOCK_STUDENTS / MOCK_PROFESSORS.

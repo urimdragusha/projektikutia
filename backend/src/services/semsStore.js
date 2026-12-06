@@ -37,6 +37,7 @@ function lectureDate(i) {
 export class SemsStore {
   constructor() {
     this.students = [];
+    this.usedDigests = new Set(); // nënshkrimet e përdorura (kundër replay)
     this.lectures = {}; // kodi i lëndës => [{ n, date, present: Set<studentId> }]
     for (const [name, wallet, grades, registered] of SEED) this.#add(name, wallet, grades, registered);
 
@@ -56,7 +57,7 @@ export class SemsStore {
       index: `2024-${String(100 + id * 7).padStart(4, '0')}`,
       name,
       wallet: wallet ? ethers.getAddress(wallet) : null,
-      grades: Object.fromEntries(COURSES.map((c) => [c.code, { value: grades[c.code] ?? null, by: null, at: null }])),
+      grades: Object.fromEntries(COURSES.map((c) => [c.code, { value: grades[c.code] ?? null, by: null, at: null, proof: null }])),
       // Provimi i notuar llogaritet si i paraqitur.
       registered: new Set([...COURSES.filter((c) => grades[c.code] != null).map((c) => c.code), ...registered]),
     };
@@ -95,6 +96,10 @@ export class SemsStore {
       name: c.name,
       professor: c.professor,
       grade: s.grades[c.code],
+      // Kredenciali që studenti mund ta ndajë (link/QR) për verifikim publik.
+      credential: s.grades[c.code].proof
+        ? { student: s.grades[c.code].proof.student, course: c.code, grade: s.grades[c.code].value, timestamp: s.grades[c.code].proof.timestamp, signature: s.grades[c.code].proof.signature }
+        : null,
       attendance: { attended: this.#attended(c.code, s.id), held: this.lectures[c.code].length },
       exam: c.exam,
       registered: s.registered.has(c.code),
@@ -134,7 +139,8 @@ export class SemsStore {
     };
   }
 
-  setGrade(studentId, grade, professor) {
+  /** Validon (pa ndryshuar asgjë) që kjo notë mund t'i jepet këtij studenti; kthen studentin. */
+  assertGradable(studentId, grade) {
     if (!Number.isInteger(grade) || grade < 5 || grade > 10) {
       throw badRequest('INVALID_GRADE', 'Nota duhet të jetë numër i plotë nga 5 deri në 10.');
     }
@@ -142,8 +148,19 @@ export class SemsStore {
     if (!s.registered.has(PROFESSOR_COURSE)) {
       throw new HttpError(409, 'NOT_REGISTERED', 'Studenti nuk e ka paraqitur provimin.');
     }
-    s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at: new Date().toISOString() };
     return s;
+  }
+
+  /** proof = { student, digest, signature, timestamp, txHash, mock, anchoredAt } (nënshkrimi EIP-712 i profesorit). */
+  setGrade(studentId, grade, professor, proof = null) {
+    const s = this.assertGradable(studentId, grade);
+    s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at: new Date().toISOString(), proof };
+    if (proof) this.usedDigests.add(proof.digest);
+    return s;
+  }
+
+  digestUsed(digest) {
+    return this.usedDigests.has(digest);
   }
 
   addLecture() {

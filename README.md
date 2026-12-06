@@ -7,7 +7,8 @@ Serveri nuk ruan asnjë fjalëkalim dhe **e rilexon rolin nga blockchain-i në �
 edhe sesioni aktiv ndërpritet menjëherë.
 
 - **Studenti** sheh notat e veta, vijueshmërinë e orëve dhe paraqet/anulon provimet e afatit.
-- **Profesori** vendos nota 5–10 (vetëm për ata që e kanë paraqitur provimin) dhe mban vijueshmërinë e orëve.
+- **Profesori** vendos nota 5–10 (vetëm për ata që e kanë paraqitur provimin) dhe mban vijueshmërinë e orëve. **Çdo notë nënshkruhet me portofolin e tij (EIP-712)** dhe hash-i i saj ankorohet në Sepolia.
+- **Kushdo** (punëdhënës, fakultet tjetër) verifikon një notë pa u kyçur, me link ose QR nga studenti (`/?verify=…`).
 - Nuk ka rol admin në portal. Rolet i cakton vetëm `owner` i kontratës (nga Remix).
 
 ```
@@ -41,7 +42,8 @@ dhe serveri e verifikon saktësisht si një nënshkrim nga MetaMask, pastaj pyet
 > Këta çelësa janë publikë. Përdori vetëm për demonstrim. Për t'i fshehur butonat: `VITE_DEMO_WALLETS=false` në `frontend/.env`.
 
 **Skenari i shkurtër:** hyr si student → *Provimet* → paraqit *Teknologjitë Blockchain* → dil → hyr si profesor →
-vendos notën për *Arbër Krasniqi* → dil → hyr si student → nota shfaqet me adresën e profesorit.
+vendos notën për *Arbër Krasniqi* (nënshkruhet automatikisht me portofolin demo) → dil → hyr si student → nota shfaqet me adresën e profesorit
+dhe shenjën *Ankoruar* → **Ndaj / QR** → hap linkun në një dritare private: faqja e verifikimit tregon **Nota është e verifikuar**.
 
 Për të hyrë me **MetaMask-un tënd**, shto adresën te `backend\.env` (`MOCK_STUDENTS=` ose `MOCK_PROFESSORS=`) dhe
 rinis me `stop.bat` / `start.bat`. Një student i ri merr automatikisht një dosje bosh.
@@ -77,6 +79,26 @@ Frontend (portofoli)                    Backend                              Cha
 
 ---
 
+## Nota e nënshkruar (EIP-712) dhe verifikimi publik
+
+```
+Profesori                     Backend                                 ChainAuth (Sepolia)
+ (1) POST /sems/grade/prepare ─► mesazh Grade{student, courseId, grade, timestamp} (domain: SEMS ChainAuth, chainId, kontrata)
+ (2) nënshkrim EIP-712 në portofol (MetaMask e shfaq të strukturuar)
+ (3) POST /sems/grade ─────────► rikuperon nënshkruesin == profesori i kyçur ✔, timestamp ≤10 min ✔, digest i pa-përdorur ✔
+                                  anchorGrade(digest, nënshkrimi) ───► kontrata rikuperon nënshkruesin, kërkon rol Profesor,
+                                                                        ruan VETËM digest + nënshkruesin + kohën
+```
+
+- **GDPR:** emri, indeksi dhe nota mbeten jashtë zinxhirit; on-chain shkon vetëm hash-i (`keccak256` EIP-712). Studentët pa portofol përfaqësohen me adresë pseudonim.
+- **Pafalsifikueshmëri:** nëse administratori i serverit ndryshon një notë, kredenciali i nënshkruar nuk përputhet më me hash-in e ankoruar.
+- **Verifikim publik** (`POST /api/verify`, pa sesion): rikupero nënshkruesin nga kredenciali → krahaso me `getAnchor(digest)` në kontratë.
+  Statuse: `VERIFIED` (ankoruar nga nënshkruesi), `SIGNED_ONLY` (nënshkrim i vlefshëm, jo i ankoruar), `INVALID`.
+  Një notë e ankoruar mbetet `VERIFIED` edhe pas heqjes së rolit të profesorit (ishte profesor në atë moment); faqja tregon *nuk është më profesor*.
+- Linku/QR përmban `{ student (adresa), lënda, nota, koha, nënshkrimi }` — jo emrin. Studenti vendos kujt ia jep.
+
+---
+
 ## Publikimi i `ChainAuth.sol` në Sepolia (opsionale)
 
 1. Hap **https://remix.ethereum.org**, krijo `ChainAuth.sol` dhe ngjit përmbajtjen e `/contracts/ChainAuth.sol`.
@@ -87,6 +109,11 @@ Frontend (portofoli)                    Backend                              Cha
    - `setRole(0xFD2754e8FaC508930182518B0C9Dd7dD9c2A7ae1, 1)`
    - `setRole(0x1688dEB6e754284e2304f15a7557d86Cd8F9394c, 2)`
 5. Te `backend\.env`: `CONTRACT_ADDRESS=0x...` dhe `MOCK_CHAIN=false`, pastaj rinis.
+6. (Për ankorimin e notave) vendos te `backend\.env` `RELAYER_PRIVATE_KEY=0x...` — një portofol i veçantë me pak Sepolia ETH që paguan gas-in.
+   Nuk është `owner` dhe nuk mund të ndryshojë role; kontrata vetë verifikon nënshkrimin e profesorit. Pa të, notat nënshkruhen por nuk ankorohen.
+
+> Kontrata ka funksione të reja (`anchorGrade`, `getAnchor`). Nëse e ke publikuar më parë versionin e vjetër, publikoje sërish dhe cakto rolet nga e para.
+> ABI-ja te `backend/abi/ChainAuth.json` përditësohet me `cd contracts; npm install; npm run compile`.
 
 **Kill-Switch:** me profesorin të kyçur, thirr `setRole(adresaEProfesorit, 0)` në Remix. Pas konfirmimit të bllokut,
 kërkesa e radhës (≤5 s) merr `403` dhe faqja kthehet te hyrja me *"Sesioni u ndërpre: qasja juaj u hoq në blockchain."*
@@ -109,9 +136,9 @@ Hap **http://localhost:5173** (saktësisht `localhost` — domain-i duhet të p�
 cd backend; npm test
 ```
 
-15 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
+19 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
 Kill-Switch në mes të sesionit, studenti nuk mund të vendosë nota, paraqitja e provimit dhe vijueshmëria, nota e profesorit i shfaqet studentit,
-logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`.
+logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe nota EIP-712 (ankorim, kredencial i manipuluar, nënshkrim i huaj / i skaduar / i ripërdorur, Kill-Switch pas ankorimit).
 
 ## API
 
@@ -123,7 +150,9 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`.
 | GET | `/api/auth/me` | Sesioni aktual |
 | POST | `/api/auth/logout` | Mbyll sesionin |
 | GET | `/api/sems/me` | Profesor: lënda, studentët, orët · Student: notat, vijueshmëria, provimet |
-| POST | `/api/sems/grade` | Profesor: `{ studentId, grade }` (5–10, studenti duhet ta ketë paraqitur provimin) |
+| POST | `/api/sems/grade/prepare` | Profesor: `{ studentId, grade }` → mesazhi EIP-712 për nënshkrim |
+| POST | `/api/sems/grade` | Profesor: `{ studentId, grade, timestamp, signature }` (5–10, provimi i paraqitur) → ruan dhe ankoron hash-in |
+| POST | `/api/verify` | **Publik:** `{ student, course, grade, timestamp, signature }` → `VERIFIED` / `SIGNED_ONLY` / `INVALID` |
 | POST | `/api/sems/lecture` | Profesor: shton një orë të re |
 | POST | `/api/sems/attendance` | Profesor: `{ lecture, studentId, present }` |
 | POST | `/api/sems/exam-registration` | Student: `{ course, register }` |
@@ -132,5 +161,7 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`.
 
 - Notat, vijueshmëria, paraqitjet, nonce-t dhe sesionet e revokuara janë në memorie (humbasin në rinisje).
 - Çdo profesor jep të njëjtën lëndë (*Teknologjitë Blockchain*); lidhja portofol → student është në backend.
-- Në modalitetin mock, dy portofolat demo janë gjithmonë të regjistruar.
+- Në modalitetin mock, dy portofolat demo janë gjithmonë të regjistruar; ankorimet mock jetojnë në memorie, kështu që pas rinisjes kredencialet e vjetra nuk janë më `VERIFIED` (në Sepolia vazhdojnë të verifikohen).
+- Notat e të dhënave fillestare (seed) nuk janë të nënshkruara; vetëm notat e vendosura nga profesori kanë kredencial.
+- Frontend-i përdor paketën `qrcode` (shtohet automatikisht nga `npm install`).
 - Të gjithë emrat e studentëve janë fiktivë.

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatDateTime, shortAddress } from '../lib/format.js';
+import { ProofBadge, ShareDialog } from './Credential.jsx';
 import { AttendanceBar, Chip, Stat, Table, Tabs } from './ui.jsx';
 
 const TABS = [
@@ -47,13 +48,17 @@ function CourseCell({ c }) {
 }
 
 function Grades({ courses }) {
+  const [sharing, setSharing] = useState(null);
+  const current = courses.find((c) => c.code === sharing);
   return (
+    <>
     <Table>
       <thead>
         <tr>
           <th>Lënda</th>
           <th>Nota</th>
           <th>Vendosur nga</th>
+          <th>Vërtetimi</th>
         </tr>
       </thead>
       <tbody>
@@ -73,10 +78,22 @@ function Grades({ courses }) {
                 '—'
               )}
             </td>
+            <td>
+              <div className="flex flex-wrap items-center gap-2">
+                <ProofBadge grade={c.grade} />
+                {c.credential && (
+                  <button className="btn btn-secondary btn-sm" onClick={() => setSharing(c.code)}>
+                    Ndaj / QR
+                  </button>
+                )}
+              </div>
+            </td>
           </tr>
         ))}
       </tbody>
     </Table>
+    {current?.credential && <ShareDialog course={current} onClose={() => setSharing(null)} />}
+    </>
   );
 }
 

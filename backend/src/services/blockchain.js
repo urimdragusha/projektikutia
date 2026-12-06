@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
-import { ChainUnavailableError } from '../utils/errors.js';
+import { ChainUnavailableError, HttpError } from '../utils/errors.js';
 
 const ABI = JSON.parse(readFileSync(new URL('../../abi/ChainAuth.json', import.meta.url), 'utf8'));
 
@@ -20,7 +20,7 @@ function withTimeout(promise, ms) {
  * Çdo dështim RPC kthehet në ChainUnavailableError (503) — kurrë në "lejo".
  */
 export class OnChainAuthService {
-  constructor({ rpcUrl, contractAddress, chainId, rpcTimeoutMs = 8000 }) {
+  constructor({ rpcUrl, contractAddress, chainId, rpcTimeoutMs = 8000, relayerPrivateKey = '' }) {
     this.mode = 'onchain';
     this.chainId = chainId;
     this.contractAddress = contractAddress;
@@ -28,6 +28,37 @@ export class OnChainAuthService {
     const network = ethers.Network.from(chainId);
     this.provider = new ethers.JsonRpcProvider(rpcUrl, network, { staticNetwork: network });
     this.contract = new ethers.Contract(contractAddress, ABI, this.provider);
+    // Relayer-i (opsional) paguan gas-in e ankorimit. NUK është owner: nuk mund të ndryshojë role.
+    this.canAnchor = Boolean(relayerPrivateKey);
+    this.relayer = this.canAnchor ? new ethers.Wallet(relayerPrivateKey, this.provider) : null;
+    this.writeContract = this.canAnchor ? new ethers.Contract(contractAddress, ABI, this.relayer) : null;
+    this.txQueue = Promise.resolve(); // transaksionet e relayer-it shkojnë një nga një (nonce i saktë)
+  }
+
+  /** Ankoron hash-in e notës; kontrata vetë verifikon nënshkrimin dhe rolin e profesorit. */
+  anchorGrade(digest, signature) {
+    const run = async () => {
+      try {
+        const tx = await this.writeContract.anchorGrade(digest, signature);
+        await withTimeout(tx.wait(1), 90_000);
+        return { txHash: tx.hash, mock: false };
+      } catch (err) {
+        throw new HttpError(502, 'ANCHOR_FAILED', `Ankorimi on-chain dështoi: ${err.reason ?? err.shortMessage ?? err.message}`);
+      }
+    };
+    const result = this.txQueue.then(run, run);
+    this.txQueue = result.catch(() => {});
+    return result;
+  }
+
+  /** { professor, anchoredAt (sekonda) } ose null nëse hash-i nuk është ankoruar. */
+  async getAnchor(digest) {
+    try {
+      const [professor, anchoredAt] = await withTimeout(this.contract.getAnchor(digest), this.timeoutMs);
+      return anchoredAt === 0n ? null : { professor: ethers.getAddress(professor), anchoredAt: Number(anchoredAt) };
+    } catch (err) {
+      throw new ChainUnavailableError(err);
+    }
   }
 
   /** Kthen 'STUDENT', 'PROFESSOR' ose null (pa qasje). */
@@ -64,7 +95,9 @@ export class OnChainAuthService {
 export class MockChainAuth {
   constructor({ students = [], professors = [] } = {}) {
     this.mode = 'mock';
+    this.canAnchor = true;
     this.roles = new Map();
+    this.anchors = new Map(); // digest => { professor, anchoredAt }
     for (const a of students) this.setRole(a, 'STUDENT');
     for (const a of professors) this.setRole(a, 'PROFESSOR');
   }
@@ -78,6 +111,25 @@ export class MockChainAuth {
     const a = ethers.getAddress(address);
     if (role) this.roles.set(a, role);
     else this.roles.delete(a);
+  }
+
+  /** Njëlloj si kontrata: rikuperon nënshkruesin nga digest-i dhe kërkon rol profesori. */
+  async anchorGrade(digest, signature) {
+    let signer;
+    try {
+      signer = ethers.recoverAddress(digest, signature);
+    } catch {
+      throw new HttpError(400, 'ANCHOR_REJECTED', 'Nënshkrim i pavlefshëm.');
+    }
+    if (this.roles.get(signer) !== 'PROFESSOR') throw new HttpError(403, 'ANCHOR_REJECTED', 'Nënshkruesi nuk është profesor.');
+    if (this.anchors.has(digest)) throw new HttpError(409, 'ALREADY_ANCHORED', 'Ky hash është ankoruar tashmë.');
+    const anchoredAt = Math.floor(Date.now() / 1000);
+    this.anchors.set(digest, { professor: signer, anchoredAt });
+    return { txHash: ethers.keccak256(ethers.concat([digest, ethers.toBeHex(anchoredAt, 8)])), mock: true };
+  }
+
+  async getAnchor(digest) {
+    return this.anchors.get(digest) ?? null;
   }
 
   async verifyDeployment() {}

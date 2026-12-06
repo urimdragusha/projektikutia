@@ -3,6 +3,7 @@ import { api } from './lib/api.js';
 import { getEthereum } from './lib/wallet.js';
 import LoginScreen from './components/LoginScreen.jsx';
 import Portal from './components/Portal.jsx';
+import VerifyPage from './components/VerifyPage.jsx';
 
 export default function App() {
   const [config, setConfig] = useState(null);
@@ -43,6 +44,10 @@ export default function App() {
     eth.on('accountsChanged', onAccounts);
     return () => eth.removeListener?.('accountsChanged', onAccounts);
   }, [session, endSession]);
+
+  // Faqe publike e verifikimit (/?verify=...): nuk kërkon kyçje.
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('verify')) return <VerifyPage initial={params.get('verify')} />;
 
   if (bootError) {
     return (

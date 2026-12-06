@@ -129,6 +129,13 @@ export default function LoginScreen({ config, notice, onDismissNotice, onLogin }
             </>
           )}
 
+          <p className="mt-8 text-sm text-muted">
+            Je punëdhënës ose fakultet?{' '}
+            <a className="text-primary underline" href="/?verify=">
+              Verifiko një notë
+            </a>
+          </p>
+
           {error && (
             <p role="alert" className="mt-6 rounded-md border border-bad/30 bg-bad-soft px-3.5 py-2.5 text-sm text-bad">
               {error}

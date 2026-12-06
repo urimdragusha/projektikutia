@@ -102,7 +102,7 @@ export default function Portal({ session, onEndSession }) {
         {!data ? (
           <p className="text-muted">Duke u ngarkuar…</p>
         ) : role === 'PROFESSOR' ? (
-          <ProfessorView data={data} me={session.address} act={act} />
+          <ProfessorView data={data} me={session.address} via={session.via} act={act} />
         ) : (
           <StudentView data={data} act={act} />
         )}
