@@ -73,7 +73,11 @@ function GradeRow({ student, held, me, via, act }) {
   const [draft, setDraft] = useState(current ?? '');
   const [saving, setSaving] = useState(false);
   const [signError, setSignError] = useState(null);
+  const [reason, setReason] = useState('');
   const dirty = draft !== '' && Number(draft) !== current;
+  const revising = current != null; // ndryshimi i një note ekzistuese kërkon arsye
+  const reasonOk = !revising || reason.trim().length >= 5;
+  const versions = (student.grade.history?.length ?? 0) + (revising ? 1 : 0);
 
   /** 1) serveri përgatit mesazhin EIP-712  2) profesori e nënshkruan në portofol  3) serveri verifikon dhe ankoron. */
   async function save() {
@@ -81,7 +85,8 @@ function GradeRow({ student, held, me, via, act }) {
     setSignError(null);
     const grade = Number(draft);
     try {
-      const typed = await act('/sems/grade/prepare', { studentId: student.id, grade });
+      const note = revising ? reason.trim() : undefined;
+      const typed = await act('/sems/grade/prepare', { studentId: student.id, grade, reason: note });
       if (!typed) return;
       let signature;
       try {
@@ -97,7 +102,7 @@ function GradeRow({ student, held, me, via, act }) {
         setSignError(walletErrorMessage(err, 'nënshkrimin'));
         return;
       }
-      await act('/sems/grade', { studentId: student.id, grade, timestamp: typed.message.timestamp, signature });
+      await act('/sems/grade', { studentId: student.id, grade, reason: note, timestamp: typed.message.timestamp, signature });
     } finally {
       setSaving(false);
     }
@@ -132,11 +137,21 @@ function GradeRow({ student, held, me, via, act }) {
             ))}
           </select>
           {dirty && (
-            <button className="btn btn-primary btn-sm" disabled={saving} onClick={save}>
-              {saving ? 'Duke nënshkruar…' : 'Nënshkruaj & ruaj'}
+            <button className="btn btn-primary btn-sm" disabled={saving || !reasonOk} onClick={save}>
+              {saving ? 'Duke nënshkruar…' : revising ? 'Nënshkruaj ndryshimin' : 'Nënshkruaj & ruaj'}
             </button>
           )}
         </div>
+        {dirty && revising && (
+          <input
+            className="select mt-2 w-full min-w-56"
+            value={reason}
+            maxLength={200}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Arsyeja e ndryshimit (min. 5 karaktere)"
+            aria-label={`Arsyeja e ndryshimit të notës për ${student.name}`}
+          />
+        )}
         {signError && <p className="mt-1 text-xs text-bad">{signError}</p>}
       </td>
       <td className="text-sm text-muted">
@@ -146,9 +161,11 @@ function GradeRow({ student, held, me, via, act }) {
               {student.grade.by === me ? 'nga ti' : shortAddress(student.grade.by)}
             </span>{' '}
             · {formatDateTime(student.grade.at)}
-            <span className="mt-1 block">
+            <span className="mt-1 flex flex-wrap items-center gap-1.5">
               <ProofBadge grade={student.grade} />
+              {versions > 1 && <Chip tone="warn">{versions - 1}× ndryshuar</Chip>}
             </span>
+            {student.grade.reason && <span className="mt-0.5 block text-xs">Arsyeja: {student.grade.reason}</span>}
           </>
         ) : (
           '—'
@@ -163,6 +180,12 @@ function Attendance({ data, act }) {
   const [selected, setSelected] = useState(last);
   const lecture = data.lectures.find((l) => l.n === selected) ?? data.lectures[data.lectures.length - 1];
   const present = new Set(lecture?.present ?? []);
+
+  async function lockLecture(n) {
+    if (window.confirm('Pas kyçjes vijueshmëria e kësaj ore nuk mund të ndryshohet më nga askush. Vazhdo?')) {
+      await act('/sems/attendance/lock', { lecture: n });
+    }
+  }
 
   async function addLecture() {
     const res = await act('/sems/lecture');
@@ -183,8 +206,15 @@ function Attendance({ data, act }) {
           + Orë e re
         </button>
         {lecture && (
-          <span className="text-sm text-muted sm:ml-auto">
+          <span className="flex items-center gap-3 text-sm text-muted sm:ml-auto">
             {present.size} nga {data.students.length} të pranishëm
+            {lecture.locked ? (
+              <Chip tone="ok">Kyçur · e pandryshueshme</Chip>
+            ) : (
+              <button className="btn btn-primary btn-sm" onClick={() => lockLecture(lecture.n)}>
+                Mbyll orën & kyç
+              </button>
+            )}
           </span>
         )}
       </div>
@@ -209,10 +239,11 @@ function Attendance({ data, act }) {
                   <td className="text-right">
                     <button
                       role="switch"
+                      disabled={lecture.locked}
                       aria-checked={here}
                       aria-label={`${s.name} i pranishëm`}
                       onClick={() => act('/sems/attendance', { lecture: lecture.n, studentId: s.id, present: !here })}
-                      className={`btn btn-sm min-w-24 ${here ? 'bg-ok-soft text-ok hover:bg-ok-soft/70' : 'btn-secondary text-muted'}`}
+                      className={`btn btn-sm min-w-24 disabled:opacity-70 ${here ? 'bg-ok-soft text-ok hover:bg-ok-soft/70' : 'btn-secondary text-muted'}`}
                     >
                       {here ? 'Prezent' : 'Mungon'}
                     </button>

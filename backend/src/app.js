@@ -12,18 +12,33 @@ import { AuditLog } from './services/auditLog.js';
 import { SemsStore } from './services/semsStore.js';
 import { EncryptedFile } from './services/encryptedStorage.js';
 import { SessionRevocations } from './services/sessionRevocations.js';
+import { gradeDomain } from './services/gradeProof.js';
 
 /** Ndërton varësitë e aplikacionit (të injektueshme për testet). */
 export function createDeps(config, blockchain, overrides = {}) {
-  return {
+  const deps = {
     config,
     blockchain,
     nonceStore: new NonceStore({ ttlMs: config.nonceTtlMs }),
     auditLog: new AuditLog(),
-    sems: new SemsStore({ storage: config.dataEncryptionKey ? new EncryptedFile({ path: config.dataFile, key: config.dataEncryptionKey }) : null }),
+    sems: new SemsStore({
+      storage: config.dataEncryptionKey ? new EncryptedFile({ path: config.dataFile, key: config.dataEncryptionKey }) : null,
+      domain: gradeDomain(config),
+      shareSeeds: config.mockChain,
+    }),
     revocations: new SessionRevocations(),
     ...overrides,
   };
+
+  // Mock: blockchain-i jeton në memorie, prandaj ankorimet rindërtohen nga të dhënat e ruajtura.
+  // Profesorët e notave fillestare (demo) regjistrohen vetëm këtu, kurrë në Sepolia.
+  if (blockchain.mode === 'mock') {
+    for (const p of deps.sems.proofs()) {
+      if (p.seed) blockchain.setRole(p.professor, 'PROFESSOR');
+      if (p.mock || p.seed) blockchain.restoreAnchor(p.digest, p.professor, p.anchoredAt, p.previous);
+    }
+  }
+  return deps;
 }
 
 export function createApp(deps) {

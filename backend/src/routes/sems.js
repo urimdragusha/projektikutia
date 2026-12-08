@@ -5,6 +5,9 @@ import { PROFESSOR_COURSE } from '../services/semsStore.js';
 import {
   GRADE_TTL_SEC,
   GRADE_TYPES,
+  REASON_MAX,
+  REASON_MIN,
+  ZERO_HASH,
   buildGradeMessage,
   gradeDigest,
   gradeDomain,
@@ -31,15 +34,33 @@ export function createSemsRouter(deps) {
     res.json({ address, role, ...view });
   });
 
+  /**
+   * Ndryshimi i një note ekzistuese kërkon arsye dhe lidhet me versionin paraprak (previous = hash-i i tij).
+   * Të dyja janë brenda mesazhit të nënshkruar, pra të angazhuara në hash-in që ankorohet.
+   */
+  function revisionOf(student, grade, body) {
+    const current = sems.currentGrade(student);
+    if (current.value === null) return { previous: ZERO_HASH, reason: '' };
+    if (grade === current.value) throw badRequest('NO_CHANGE', 'Nota është e njëjtë me atë aktuale.');
+    const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+    if (reason.length < REASON_MIN || reason.length > REASON_MAX) {
+      throw badRequest('REASON_REQUIRED', `Ndryshimi i notës kërkon arsye (${REASON_MIN}–${REASON_MAX} karaktere).`);
+    }
+    return { previous: current.proof?.digest ?? ZERO_HASH, reason };
+  }
+
   // Hapi 1: serveri përgatit mesazhin EIP-712 që profesori do ta nënshkruajë në portofol.
   router.post('/grade/prepare', professorOnly, (req, res) => {
     const { studentId, grade } = req.body ?? {};
     const s = sems.assertGradable(studentId, grade);
+    const { previous, reason } = revisionOf(s, grade, req.body);
     const message = buildGradeMessage({
       student: studentAddressFor(s),
       courseCode: PROFESSOR_COURSE,
       grade,
       timestamp: Math.floor(Date.now() / 1000),
+      previous,
+      reason,
     });
     res.json({ domain: gradeDomain(config), types: GRADE_TYPES, primaryType: 'Grade', message });
   });
@@ -54,9 +75,10 @@ export function createSemsRouter(deps) {
     if (Math.abs(Date.now() / 1000 - timestamp) > GRADE_TTL_SEC) {
       throw badRequest('SIGNATURE_EXPIRED', 'Nënshkrimi ka skaduar. Provo përsëri.');
     }
+    const { previous, reason } = revisionOf(s, grade, req.body);
 
     const domain = gradeDomain(config);
-    const message = buildGradeMessage({ student: studentAddressFor(s), courseCode: PROFESSOR_COURSE, grade, timestamp });
+    const message = buildGradeMessage({ student: studentAddressFor(s), courseCode: PROFESSOR_COURSE, grade, timestamp, previous, reason });
     const signer = recoverGradeSigner(domain, message, signature);
     if (signer !== req.user.address) {
       throw forbidden('SIGNER_MISMATCH', 'Nënshkrimi nuk është nga portofoli i profesorit të kyçur.');
@@ -64,27 +86,42 @@ export function createSemsRouter(deps) {
     const digest = gradeDigest(domain, message);
     if (sems.digestUsed(digest)) throw new HttpError(409, 'DUPLICATE_SIGNATURE', 'Ky nënshkrim është përdorur tashmë.');
 
-    const anchor = blockchain.canAnchor ? await blockchain.anchorGrade(digest, signature) : null;
-    sems.setGrade(s.id, grade, req.user.address, {
-      student: message.student,
-      digest,
-      signature,
-      timestamp,
-      txHash: anchor?.txHash ?? null,
-      mock: anchor?.mock ?? false,
-      anchoredAt: anchor ? new Date().toISOString() : null,
-    });
+    const anchor = blockchain.canAnchor ? await blockchain.anchorGrade(digest, previous, signature) : null;
+    sems.setGrade(
+      s.id,
+      grade,
+      req.user.address,
+      {
+        student: message.student,
+        digest,
+        signature,
+        timestamp,
+        previous,
+        reason,
+        txHash: anchor?.txHash ?? null,
+        mock: anchor?.mock ?? false,
+        anchoredAt: anchor ? new Date().toISOString() : null,
+      },
+      reason,
+    );
     auditLog.append({
       actor: req.user.address,
-      action: 'SET_GRADE',
+      action: reason ? 'CHANGE_GRADE' : 'SET_GRADE',
       target: `${s.index} ${s.name}`,
-      details: `nota ${grade} · ${digest.slice(0, 12)}… ${anchor ? 'ankoruar' : 'pa ankorim'}`,
+      details: `nota ${grade}${reason ? ` · arsye: ${reason}` : ''} · ${digest.slice(0, 12)}… ${anchor ? 'ankoruar' : 'pa ankorim'}`,
     });
     res.json({ ok: true, digest, anchored: Boolean(anchor), txHash: anchor?.txHash ?? null });
   });
 
   router.post('/lecture', professorOnly, (req, res) => {
     res.json({ ok: true, lecture: sems.addLecture() });
+  });
+
+  // Vijueshmëria kyçet përgjithmonë me mbylljen e orës: nuk ndryshohet më nga askush.
+  router.post('/attendance/lock', professorOnly, (req, res) => {
+    const n = sems.lockLecture(req.body?.lecture);
+    auditLog.append({ actor: req.user.address, action: 'LOCK_ATTENDANCE', target: `Ora ${n}`, details: 'vijueshmëria u kyç (e pandryshueshme)' });
+    res.json({ ok: true });
   });
 
   router.post('/attendance', professorOnly, (req, res) => {

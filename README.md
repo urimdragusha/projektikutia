@@ -8,6 +8,8 @@ edhe sesioni aktiv ndërpritet menjëherë.
 
 - **Studenti** sheh notat e veta, vijueshmërinë e orëve dhe paraqet/anulon provimet e afatit.
 - **Profesori** vendos nota 5–10 (vetëm për ata që e kanë paraqitur provimin) dhe mban vijueshmërinë e orëve. **Çdo notë nënshkruhet me portofolin e tij (EIP-712)** dhe hash-i i saj ankorohet në Sepolia.
+- **Studenti** ka edhe **Transkriptën**: tabela e notave me profesorin që e nënshkroi secilën, grafiku i notave dhe historia e ndryshimeve me arsye (mund të printohet/ruhet si PDF).
+- **Notat nuk ndryshohen në heshtje:** çdo ndryshim kërkon **arsye**, nënshkruhet dhe ankorohet si version i ri i lidhur me paraprakun. **Vijueshmëria kyçet** me mbylljen e orës dhe nuk ndryshohet më nga askush.
 - **Kushdo** (punëdhënës, fakultet tjetër) verifikon një notë pa u kyçur, me link ose QR nga studenti (`/?verify=…`).
 - Nuk ka rol admin në portal. Rolet i cakton vetëm `owner` i kontratës (nga Remix).
 
@@ -91,6 +93,13 @@ Profesori                     Backend                                 ChainAuth 
 ```
 
 - **GDPR:** emri, indeksi dhe nota mbeten jashtë zinxhirit; on-chain shkon vetëm hash-i (`keccak256` EIP-712). Studentët pa portofol përfaqësohen me adresë pseudonim.
+- **Ndryshimi i notës:** nota e re është version i ri me `previous` (hash-i i versionit paraprak) dhe `reason` brenda mesazhit të nënshkruar.
+  Kontrata e lidh versionin e ri me paraprakun dhe lejon vetëm **një pasardhës** për version, kështu që historia është lineare dhe nuk degëzohet.
+  Arsyeja është e angazhuar në hash-in on-chain (teksti i saj ruhet jashtë zinxhirit, në DAR, dhe shfaqet te transkripta dhe te faqja e verifikimit).
+  Kredenciali i një versioni të vjetër mbetet `VERIFIED` por shënohet **i zëvendësuar**.
+- **Notat e profesorëve të tjerë:** edhe notat fillestare (KR, RR dhe BC e studentëve të tjerë) janë të nënshkruara nga profesorët e lëndëve (çelësa demo të derivuar,
+  publikë). Në mock ankorohen dhe verifikohen plotësisht; në Sepolia shfaqen të nënshkruara, por nuk ankorohen (ata nuk janë profesorë on-chain).
+- **Vijueshmëria e pandryshueshme:** orët e kaluara janë të kyçura; ora e re kyçet me *Mbyll orën & kyç* dhe pas kësaj serveri refuzon çdo ndryshim (`409 ATTENDANCE_LOCKED`).
 - **Pafalsifikueshmëri:** nëse administratori i serverit ndryshon një notë, kredenciali i nënshkruar nuk përputhet më me hash-in e ankoruar.
 - **Verifikim publik** (`POST /api/verify`, pa sesion): rikupero nënshkruesin nga kredenciali → krahaso me `getAnchor(digest)` në kontratë.
   Statuse: `VERIFIED` (ankoruar nga nënshkruesi), `SIGNED_ONLY` (nënshkrim i vlefshëm, jo i ankoruar), `INVALID`.
@@ -128,7 +137,7 @@ të dhënat personale jashtë zinxhirit dhe të enkriptuara, prova kriptografike
 6. (Për ankorimin e notave) vendos te `backend\.env` `RELAYER_PRIVATE_KEY=0x...` — një portofol i veçantë me pak Sepolia ETH që paguan gas-in.
    Nuk është `owner` dhe nuk mund të ndryshojë role; kontrata vetë verifikon nënshkrimin e profesorit. Pa të, notat nënshkruhen por nuk ankorohen.
 
-> Kontrata ka funksione të reja (`anchorGrade`, `getAnchor`). Nëse e ke publikuar më parë versionin e vjetër, publikoje sërish dhe cakto rolet nga e para.
+> Kontrata ka funksione të reja (`anchorGrade(digest, previous, signature)`, `getAnchor`). Nëse e ke publikuar më parë versionin e vjetër, publikoje sërish dhe cakto rolet nga e para.
 > ABI-ja te `backend/abi/ChainAuth.json` përditësohet me `cd contracts; npm install; npm run compile`.
 
 **Kill-Switch:** me profesorin të kyçur, thirr `setRole(adresaEProfesorit, 0)` në Remix. Pas konfirmimit të bllokut,
@@ -152,9 +161,9 @@ Hap **http://localhost:5173** (saktësisht `localhost` — domain-i duhet të p�
 cd backend; npm test
 ```
 
-21 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
+24 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
 Kill-Switch në mes të sesionit, studenti nuk mund të vendosë nota, paraqitja e provimit dhe vijueshmëria, nota e profesorit i shfaqet studentit,
-logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe nota EIP-712 (ankorim, kredencial i manipuluar, nënshkrim i huaj / i skaduar / i ripërdorur, Kill-Switch pas ankorimit) dhe ruajtja e enkriptuar DAR (rinisje, çelës i gabuar, skedar i ndryshuar).
+logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe nota EIP-712 (ankorim, kredencial i manipuluar, nënshkrim i huaj / i skaduar / i ripërdorur, Kill-Switch pas ankorimit, ndryshim notë me arsye dhe histori, nota të nënshkruara nga profesorët e tjerë, kyçje e vijueshmërisë) dhe ruajtja e enkriptuar DAR (rinisje, çelës i gabuar, skedar i ndryshuar).
 
 ## API
 
@@ -166,10 +175,11 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe n
 | GET | `/api/auth/me` | Sesioni aktual |
 | POST | `/api/auth/logout` | Mbyll sesionin |
 | GET | `/api/sems/me` | Profesor: lënda, studentët, orët · Student: notat, vijueshmëria, provimet |
-| POST | `/api/sems/grade/prepare` | Profesor: `{ studentId, grade }` → mesazhi EIP-712 për nënshkrim |
-| POST | `/api/sems/grade` | Profesor: `{ studentId, grade, timestamp, signature }` (5–10, provimi i paraqitur) → ruan dhe ankoron hash-in |
-| POST | `/api/verify` | **Publik:** `{ student, course, grade, timestamp, signature }` → `VERIFIED` / `SIGNED_ONLY` / `INVALID` |
+| POST | `/api/sems/grade/prepare` | Profesor: `{ studentId, grade, reason? }` (arsye e detyrueshme kur ndryshon notë ekzistuese) → mesazhi EIP-712 |
+| POST | `/api/sems/grade` | Profesor: `{ studentId, grade, reason?, timestamp, signature }` (5–10, provimi i paraqitur) → ruan dhe ankoron hash-in |
+| POST | `/api/verify` | **Publik:** `{ student, course, grade, timestamp, previous?, reason?, signature }` → `VERIFIED` / `SIGNED_ONLY` / `INVALID` |
 | POST | `/api/sems/lecture` | Profesor: shton një orë të re |
+| POST | `/api/sems/attendance/lock` | Profesor: `{ lecture }` → kyç orën (e pakthyeshme) |
 | POST | `/api/sems/attendance` | Profesor: `{ lecture, studentId, present }` |
 | POST | `/api/sems/exam-registration` | Student: `{ course, register }` |
 

@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { formatDateTime, shortAddress } from '../lib/format.js';
 import { ProofBadge, ShareDialog } from './Credential.jsx';
+import Transcript from './Transcript.jsx';
 import { AttendanceBar, Chip, Stat, Table, Tabs } from './ui.jsx';
 
 const TABS = [
   { id: 'grades', label: 'Notat' },
+  { id: 'transcript', label: 'Transkripta' },
   { id: 'attendance', label: 'Vijueshmëria' },
   { id: 'exams', label: 'Provimet' },
 ];
@@ -31,6 +33,7 @@ export default function StudentView({ data, act }) {
       </div>
       <div className="mt-6">
         {tab === 'grades' && <Grades courses={courses} />}
+        {tab === 'transcript' && <Transcript student={student} summary={summary} courses={courses} />}
         {tab === 'attendance' && <Attendance courses={courses} />}
         {tab === 'exams' && <Exams courses={courses} period={data.examPeriod} act={act} />}
       </div>

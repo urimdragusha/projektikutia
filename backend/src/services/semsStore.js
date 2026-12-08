@@ -1,6 +1,7 @@
 import { ethers } from 'ethers';
 import { badRequest, notFound, HttpError } from '../utils/errors.js';
 import { DEMO_STUDENT } from '../demoWallets.js';
+import { ZERO_HASH, buildGradeMessage, gradeDigest, seedProfessor, studentAddressFor } from './gradeProof.js';
 
 // Të dhëna fiktive.
 export const COURSES = Object.freeze([
@@ -28,6 +29,9 @@ const SEED = [
 
 const LECTURES_HELD = { BC: 9, KR: 10, RR: 10 };
 
+// Notat fillestare janë nënshkruar më 15.09.2026 nga profesorët e lëndëve (çelësa demo të derivuar).
+const SEED_TS = Math.floor(Date.UTC(2026, 8, 15, 10, 0) / 1000);
+
 function lectureDate(i) {
   const d = new Date(2026, 8, 30 + i * 7, 10, 0); // çdo javë nga 30 shtatori 2026
   return d.toISOString();
@@ -35,9 +39,15 @@ function lectureDate(i) {
 
 /** Gjendja e SEMS në memorie: studentët, notat, vijueshmëria dhe paraqitja e provimeve. */
 export class SemsStore {
-  /** storage (opsional) = EncryptedFile: nëse ekziston, gjendja ngarkohet prej tij dhe ruhet pas çdo ndryshimi. */
-  constructor({ storage = null } = {}) {
+  /**
+   * storage (opsional) = EncryptedFile: nëse ekziston, gjendja ngarkohet prej tij dhe ruhet pas çdo ndryshimi.
+   * domain (opsional) = domain-i EIP-712: nëse jepet, notat fillestare nënshkruhen nga profesorët demo të lëndëve.
+   * shareSeeds: kredencialet e notave fillestare ndahen vetëm kur ato mund të verifikohen (modaliteti mock).
+   */
+  constructor({ storage = null, domain = null, shareSeeds = false } = {}) {
     this.storage = storage;
+    this.domain = domain;
+    this.shareSeeds = shareSeeds;
     this.ready = false;
     this.students = [];
     this.usedDigests = new Set(); // nënshkrimet e përdorura (kundër replay)
@@ -52,13 +62,42 @@ export class SemsStore {
 
   #seed() {
     for (const [name, wallet, grades, registered] of SEED) this.#add(name, wallet, grades, registered);
+    if (this.domain) this.#signSeeds();
 
     for (const c of COURSES) {
       this.lectures[c.code] = Array.from({ length: LECTURES_HELD[c.code] }, (_, i) => {
         const n = i + 1;
         const present = new Set(this.students.filter((s) => (s.id * 5 + n * 3 + c.code.charCodeAt(0)) % 11 < 9).map((s) => s.id));
-        return { n, date: lectureDate(i), present };
+        return { n, date: lectureDate(i), present, locked: true }; // orët e kaluara janë të kyçura
       });
+    }
+  }
+
+  /** Çdo notë ekzistuese e nënshkruan profesori i lëndës përkatëse (EIP-712), si çdo notë e re. */
+  #signSeeds() {
+    for (const s of this.students) {
+      for (const c of COURSES) {
+        const g = s.grades[c.code];
+        if (g.value == null) continue;
+        const prof = seedProfessor(c.code);
+        const message = buildGradeMessage({ student: studentAddressFor(s), courseCode: c.code, grade: g.value, timestamp: SEED_TS });
+        const digest = gradeDigest(this.domain, message);
+        g.by = prof.address;
+        g.at = new Date(SEED_TS * 1000).toISOString();
+        g.proof = {
+          student: message.student,
+          digest,
+          signature: prof.signingKey.sign(digest).serialized,
+          timestamp: SEED_TS,
+          previous: ZERO_HASH,
+          reason: '',
+          txHash: null,
+          mock: false,
+          anchoredAt: null,
+          seed: true,
+        };
+        this.usedDigests.add(digest);
+      }
     }
   }
 
@@ -77,7 +116,7 @@ export class SemsStore {
   #restore(data) {
     this.students = data.students.map((s) => ({ ...s, registered: new Set(s.registered) }));
     this.lectures = Object.fromEntries(
-      Object.entries(data.lectures).map(([code, list]) => [code, list.map((l) => ({ ...l, present: new Set(l.present) }))]),
+      Object.entries(data.lectures).map(([code, list]) => [code, list.map((l) => ({ ...l, present: new Set(l.present), locked: l.locked ?? true }))]),
     );
     this.usedDigests = new Set(data.usedDigests);
   }
@@ -86,12 +125,23 @@ export class SemsStore {
     if (this.ready) this.storage?.save(this.snapshot());
   }
 
-  /** Provat e notave të ruajtura — përdoren për të rindërtuar ankorimet në modalitetin mock pas rinisjes. */
+  /** Provat e të gjitha versioneve të notave — për të rindërtuar ankorimet në modalitetin mock pas rinisjes. */
   proofs() {
     const list = [];
     for (const s of this.students) {
       for (const g of Object.values(s.grades)) {
-        if (g.proof?.txHash) list.push({ digest: g.proof.digest, professor: g.by, anchoredAt: g.proof.anchoredAt, mock: g.proof.mock });
+        for (const v of [...(g.history ?? []), g]) {
+          if (v.proof && (v.proof.txHash || v.proof.seed)) {
+            list.push({
+              digest: v.proof.digest,
+              previous: v.proof.previous ?? ZERO_HASH,
+              professor: v.by,
+              anchoredAt: v.proof.anchoredAt ?? v.at,
+              mock: v.proof.mock,
+              seed: Boolean(v.proof.seed),
+            });
+          }
+        }
       }
     }
     return list;
@@ -104,7 +154,7 @@ export class SemsStore {
       index: `2024-${String(100 + id * 7).padStart(4, '0')}`,
       name,
       wallet: wallet ? ethers.getAddress(wallet) : null,
-      grades: Object.fromEntries(COURSES.map((c) => [c.code, { value: grades[c.code] ?? null, by: null, at: null, proof: null }])),
+      grades: Object.fromEntries(COURSES.map((c) => [c.code, { value: grades[c.code] ?? null, by: null, at: null, proof: null, reason: null, history: [] }])),
       // Provimi i notuar llogaritet si i paraqitur.
       registered: new Set([...COURSES.filter((c) => grades[c.code] != null).map((c) => c.code), ...registered]),
     };
@@ -136,6 +186,13 @@ export class SemsStore {
     return this.students.find((s) => s.wallet === wallet) ?? this.#add(`Student ${wallet.slice(0, 6)}…${wallet.slice(-4)}`, wallet);
   }
 
+  #credential(s, code) {
+    const g = s.grades[code];
+    if (!g.proof || (g.proof.seed && !this.shareSeeds)) return null;
+    const { student, timestamp, signature, previous = ZERO_HASH } = g.proof;
+    return { student, course: code, grade: g.value, timestamp, previous, reason: g.reason ?? '', signature };
+  }
+
   /** Pamja e studentit: vetëm të dhënat e veta. */
   studentView(address) {
     const s = this.studentForWallet(address);
@@ -143,11 +200,9 @@ export class SemsStore {
       code: c.code,
       name: c.name,
       professor: c.professor,
-      grade: s.grades[c.code],
+      grade: { ...s.grades[c.code], byName: s.grades[c.code].by ? c.professor : null },
       // Kredenciali që studenti mund ta ndajë (link/QR) për verifikim publik.
-      credential: s.grades[c.code].proof
-        ? { student: s.grades[c.code].proof.student, course: c.code, grade: s.grades[c.code].value, timestamp: s.grades[c.code].proof.timestamp, signature: s.grades[c.code].proof.signature }
-        : null,
+      credential: this.#credential(s, c.code),
       attendance: { attended: this.#attended(c.code, s.id), held: this.lectures[c.code].length },
       exam: c.exam,
       registered: s.registered.has(c.code),
@@ -183,7 +238,7 @@ export class SemsStore {
         registered: s.registered.has(c.code),
         attended: this.#attended(c.code, s.id),
       })),
-      lectures: this.lectures[c.code].map((l) => ({ n: l.n, date: l.date, present: [...l.present] })),
+      lectures: this.lectures[c.code].map((l) => ({ n: l.n, date: l.date, present: [...l.present], locked: l.locked })),
     };
   }
 
@@ -199,10 +254,23 @@ export class SemsStore {
     return s;
   }
 
-  /** proof = { student, digest, signature, timestamp, txHash, mock, anchoredAt } (nënshkrimi EIP-712 i profesorit). */
-  setGrade(studentId, grade, professor, proof = null) {
+  /** Versioni aktual i notës së profesorit për këtë student (për ndryshim: previous + arsye e detyrueshme). */
+  currentGrade(student) {
+    return student.grades[PROFESSOR_COURSE];
+  }
+
+  /**
+   * proof = { student, digest, signature, timestamp, previous, reason, txHash, mock, anchoredAt }.
+   * Nota e mëparshme nuk fshihet: kalon në `history` bashkë me nënshkrimin dhe arsyen e saj.
+   */
+  setGrade(studentId, grade, professor, proof = null, reason = '') {
     const s = this.assertGradable(studentId, grade);
-    s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at: new Date().toISOString(), proof };
+    const current = s.grades[PROFESSOR_COURSE];
+    const history = [...(current.history ?? [])];
+    if (current.value !== null) {
+      history.push({ value: current.value, by: current.by, at: current.at, reason: current.reason ?? null, proof: current.proof });
+    }
+    s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at: new Date().toISOString(), proof, reason: reason || null, history };
     if (proof) this.usedDigests.add(proof.digest);
     this.#changed();
     return s;
@@ -214,7 +282,7 @@ export class SemsStore {
 
   addLecture() {
     const list = this.lectures[PROFESSOR_COURSE];
-    const lecture = { n: list.length + 1, date: new Date().toISOString(), present: new Set() };
+    const lecture = { n: list.length + 1, date: new Date().toISOString(), present: new Set(), locked: false };
     list.push(lecture);
     this.#changed();
     return lecture.n;
@@ -223,10 +291,21 @@ export class SemsStore {
   setAttendance(lectureNo, studentId, present) {
     const lecture = this.lectures[PROFESSOR_COURSE].find((l) => l.n === Number(lectureNo));
     if (!lecture) throw notFound('LECTURE_NOT_FOUND', 'Ora nuk u gjet.');
+    if (lecture.locked) throw new HttpError(409, 'ATTENDANCE_LOCKED', 'Vijueshmëria e kësaj ore është e kyçur dhe nuk mund të ndryshohet.');
     const s = this.#student(studentId);
     if (present) lecture.present.add(s.id);
     else lecture.present.delete(s.id);
     this.#changed();
+  }
+
+  /** Kyç orën: pas kësaj vijueshmëria nuk ndryshohet më nga askush (as nga profesori). E pakthyeshme. */
+  lockLecture(lectureNo) {
+    const lecture = this.lectures[PROFESSOR_COURSE].find((l) => l.n === Number(lectureNo));
+    if (!lecture) throw notFound('LECTURE_NOT_FOUND', 'Ora nuk u gjet.');
+    if (lecture.locked) throw new HttpError(409, 'ATTENDANCE_LOCKED', 'Vijueshmëria e kësaj ore është e kyçur tashmë.');
+    lecture.locked = true;
+    this.#changed();
+    return lecture.n;
   }
 
   setRegistration(address, code, register) {

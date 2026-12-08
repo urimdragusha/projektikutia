@@ -40,6 +40,12 @@
       },
       {
         "indexed": true,
+        "internalType": "bytes32",
+        "name": "previous",
+        "type": "bytes32"
+      },
+      {
+        "indexed": true,
         "internalType": "address",
         "name": "professor",
         "type": "address"
@@ -150,6 +156,11 @@
         "type": "bytes32"
       },
       {
+        "internalType": "bytes32",
+        "name": "previous",
+        "type": "bytes32"
+      },
+      {
         "internalType": "bytes",
         "name": "signature",
         "type": "bytes"
@@ -179,6 +190,16 @@
         "internalType": "uint64",
         "name": "anchoredAt",
         "type": "uint64"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "previous",
+        "type": "bytes32"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "next",
+        "type": "bytes32"
       }
     ],
     "stateMutability": "view",

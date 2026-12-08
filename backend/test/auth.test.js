@@ -69,12 +69,12 @@ async function signIn(wallet) {
 }
 
 /** Profesori nënshkruan notën me EIP-712; nëse përgatitja refuzohet, kthen përgjigjen e refuzimit. */
-async function signedGrade(wallet, cookie, studentId, grade) {
-  const prep = await call('/api/sems/grade/prepare', { method: 'POST', cookie, body: { studentId, grade } });
+async function signedGrade(wallet, cookie, studentId, grade, reason) {
+  const prep = await call('/api/sems/grade/prepare', { method: 'POST', cookie, body: { studentId, grade, reason } });
   if (prep.res.status !== 200) return prep;
   const { domain, types, message } = prep.json;
   const signature = await wallet.signTypedData(domain, types, message);
-  return call('/api/sems/grade', { method: 'POST', cookie, body: { studentId, grade, timestamp: message.timestamp, signature } });
+  return call('/api/sems/grade', { method: 'POST', cookie, body: { studentId, grade, reason, timestamp: message.timestamp, signature } });
 }
 
 describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
@@ -370,9 +370,98 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(after.json.signerIsProfessorNow, false);
 
     await assert.rejects(
-      chain.anchorGrade(ethers.id('tjeter'), await professor.signingKey.sign(ethers.id('tjeter')).serialized),
+      chain.anchorGrade(ethers.id('tjeter'), ethers.ZeroHash, professor.signingKey.sign(ethers.id('tjeter')).serialized),
       (err) => err.code === 'ANCHOR_REJECTED',
     );
+  });
+
+  test('9) Ndryshimi i notës kërkon arsye, lidhet me versionin paraprak dhe ankorohet me histori lineare', async () => {
+    const { DEMO_STUDENT } = await import('../src/demoWallets.js');
+    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    const prof = await signIn(professor);
+
+    const first = await signedGrade(professor, prof.cookie, 1, 8);
+    assert.equal(first.res.status, 200);
+
+    const noReason = await signedGrade(professor, prof.cookie, 1, 10);
+    assert.equal(noReason.res.status, 400);
+    assert.equal(noReason.json.error.code, 'REASON_REQUIRED');
+    const noChange = await signedGrade(professor, prof.cookie, 1, 8, 'asnjë ndryshim');
+    assert.equal(noChange.json.error.code, 'NO_CHANGE');
+    assert.equal(deps.sems.students[0].grades.BC.value, 8, 'pa arsye nota nuk ndryshon');
+
+    const revised = await signedGrade(professor, prof.cookie, 1, 10, 'Gabim në përmbledhjen e pikëve');
+    assert.equal(revised.res.status, 200);
+
+    // Zinxhiri on-chain: versioni i ri tregon te paraprak; paraprak tregon te pasardhësi.
+    const newer = await chain.getAnchor(revised.json.digest);
+    const older = await chain.getAnchor(first.json.digest);
+    assert.equal(newer.previous, first.json.digest);
+    assert.equal(older.next, revised.json.digest);
+
+    // Historia ruhet (nota e vjetër nuk fshihet) dhe kredenciali i ri mban arsyen.
+    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+    assert.equal(bc.grade.value, 10);
+    assert.equal(bc.grade.history.length, 1);
+    assert.equal(bc.grade.history[0].value, 8);
+    assert.equal(bc.credential.reason, 'Gabim në përmbledhjen e pikëve');
+
+    const now = await call('/api/verify', { method: 'POST', body: bc.credential });
+    assert.equal(now.json.status, 'VERIFIED');
+    assert.equal(now.json.superseded, false);
+    assert.equal(now.json.revision.reason, 'Gabim në përmbledhjen e pikëve');
+
+    const old = bc.grade.history[0].proof;
+    const oldCred = { student: old.student, course: 'BC', grade: 8, timestamp: old.timestamp, previous: old.previous, reason: '', signature: old.signature };
+    const stale = await call('/api/verify', { method: 'POST', body: oldCred });
+    assert.equal(stale.json.status, 'VERIFIED');
+    assert.equal(stale.json.superseded, true, 'versioni i vjetër shënohet si i zëvendësuar');
+
+    // Arsyeja është e angazhuar në hash: ndryshimi i saj e prish kredencialin.
+    const forged = await call('/api/verify', { method: 'POST', body: { ...bc.credential, reason: 'arsye tjetër' } });
+    assert.equal(forged.json.status, 'INVALID');
+  });
+
+  test('10) Notat e profesorëve të tjerë shfaqen të nënshkruara dhe verifikohen', async () => {
+    const { DEMO_STUDENT } = await import('../src/demoWallets.js');
+    const { seedProfessor } = await import('../src/services/gradeProof.js');
+    const kr = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'KR');
+    assert.equal(kr.grade.value, 9);
+    assert.equal(kr.grade.byName, 'Prof. Asoc. Mimoza Leka');
+    assert.equal(kr.grade.by, seedProfessor('KR').address);
+    assert.equal(kr.grade.proof.seed, true);
+
+    const check = await call('/api/verify', { method: 'POST', body: kr.credential });
+    assert.equal(check.json.status, 'VERIFIED');
+    assert.equal(check.json.signer, seedProfessor('KR').address);
+  });
+
+  test('11) Vijueshmëria kyçet: pas mbylljes së orës askush nuk e ndryshon më', async () => {
+    const prof = await signIn(professor);
+    const studentId = deps.sems.studentForWallet(student.address).id;
+
+    const old = await call('/api/sems/attendance', { method: 'POST', cookie: prof.cookie, body: { lecture: 1, studentId, present: true } });
+    assert.equal(old.res.status, 409, 'orët e kaluara janë të kyçura');
+    assert.equal(old.json.error.code, 'ATTENDANCE_LOCKED');
+
+    const lec = await call('/api/sems/lecture', { method: 'POST', cookie: prof.cookie, body: {} });
+    const n = lec.json.lecture;
+    const open = await call('/api/sems/attendance', { method: 'POST', cookie: prof.cookie, body: { lecture: n, studentId, present: true } });
+    assert.equal(open.res.status, 200);
+
+    const lock = await call('/api/sems/attendance/lock', { method: 'POST', cookie: prof.cookie, body: { lecture: n } });
+    assert.equal(lock.res.status, 200);
+    const after = await call('/api/sems/attendance', { method: 'POST', cookie: prof.cookie, body: { lecture: n, studentId, present: false } });
+    assert.equal(after.res.status, 409);
+    assert.equal(after.json.error.code, 'ATTENDANCE_LOCKED');
+    assert.equal(deps.sems.professorView().lectures.find((l) => l.n === n).present.includes(studentId), true);
+
+    const again = await call('/api/sems/attendance/lock', { method: 'POST', cookie: prof.cookie, body: { lecture: n } });
+    assert.equal(again.res.status, 409);
+
+    const stu = await signIn(student);
+    const denied = await call('/api/sems/attendance/lock', { method: 'POST', cookie: stu.cookie, body: { lecture: n } });
+    assert.equal(denied.res.status, 403);
   });
 
   test('Logout fshin cookie-n dhe e bën token-in e pavlefshëm', async () => {

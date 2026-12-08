@@ -9,6 +9,7 @@ import { Chip } from './ui.jsx';
 export function ProofBadge({ grade }) {
   const proof = grade?.proof;
   if (!proof) return grade?.value != null ? <Chip>Pa nënshkrim</Chip> : null;
+  if (proof.seed) return <Chip tone="ok">Nënshkruar ✓</Chip>;
   if (!proof.txHash) return <Chip tone="warn">Nënshkruar · pa ankorim</Chip>;
   if (proof.mock) return <Chip tone="info">Ankoruar (mock)</Chip>;
   return (

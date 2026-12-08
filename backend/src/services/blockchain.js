@@ -36,10 +36,10 @@ export class OnChainAuthService {
   }
 
   /** Ankoron hash-in e notës; kontrata vetë verifikon nënshkrimin dhe rolin e profesorit. */
-  anchorGrade(digest, signature) {
+  anchorGrade(digest, previous, signature) {
     const run = async () => {
       try {
-        const tx = await this.writeContract.anchorGrade(digest, signature);
+        const tx = await this.writeContract.anchorGrade(digest, previous, signature);
         await withTimeout(tx.wait(1), 90_000);
         return { txHash: tx.hash, mock: false };
       } catch (err) {
@@ -51,11 +51,11 @@ export class OnChainAuthService {
     return result;
   }
 
-  /** { professor, anchoredAt (sekonda) } ose null nëse hash-i nuk është ankoruar. */
+  /** { professor, anchoredAt (sekonda), previous, next } ose null nëse hash-i nuk është ankoruar. */
   async getAnchor(digest) {
     try {
-      const [professor, anchoredAt] = await withTimeout(this.contract.getAnchor(digest), this.timeoutMs);
-      return anchoredAt === 0n ? null : { professor: ethers.getAddress(professor), anchoredAt: Number(anchoredAt) };
+      const [professor, anchoredAt, previous, next] = await withTimeout(this.contract.getAnchor(digest), this.timeoutMs);
+      return anchoredAt === 0n ? null : { professor: ethers.getAddress(professor), anchoredAt: Number(anchoredAt), previous, next };
     } catch (err) {
       throw new ChainUnavailableError(err);
     }
@@ -97,7 +97,8 @@ export class MockChainAuth {
     this.mode = 'mock';
     this.canAnchor = true;
     this.roles = new Map();
-    this.anchors = new Map(); // digest => { professor, anchoredAt }
+    this.anchors = new Map(); // digest => { professor, anchoredAt, previous }
+    this.successors = new Map(); // versioni paraprak => versioni pasardhës
     for (const a of students) this.setRole(a, 'STUDENT');
     for (const a of professors) this.setRole(a, 'PROFESSOR');
   }
@@ -113,28 +114,38 @@ export class MockChainAuth {
     else this.roles.delete(a);
   }
 
-  /** Njëlloj si kontrata: rikuperon nënshkruesin nga digest-i dhe kërkon rol profesori. */
-  async anchorGrade(digest, signature) {
+  /** Njëlloj si kontrata: rikuperon nënshkruesin nga digest-i, kërkon rol profesori dhe histori lineare. */
+  async anchorGrade(digest, previous, signature) {
     let signer;
     try {
       signer = ethers.recoverAddress(digest, signature);
     } catch {
       throw new HttpError(400, 'ANCHOR_REJECTED', 'Nënshkrim i pavlefshëm.');
     }
-    if (this.roles.get(signer) !== 'PROFESSOR') throw new HttpError(403, 'ANCHOR_REJECTED', 'Nënshkruesi nuk është profesor.');
     if (this.anchors.has(digest)) throw new HttpError(409, 'ALREADY_ANCHORED', 'Ky hash është ankoruar tashmë.');
+    if (previous !== ethers.ZeroHash) {
+      if (!this.anchors.has(previous)) throw new HttpError(409, 'ANCHOR_REJECTED', 'Versioni paraprak mungon.');
+      if (this.successors.has(previous)) throw new HttpError(409, 'ANCHOR_REJECTED', 'Kjo notë është rishikuar tashmë.');
+    }
+    if (this.roles.get(signer) !== 'PROFESSOR') throw new HttpError(403, 'ANCHOR_REJECTED', 'Nënshkruesi nuk është profesor.');
     const anchoredAt = Math.floor(Date.now() / 1000);
-    this.anchors.set(digest, { professor: signer, anchoredAt });
+    this.#store(digest, signer, anchoredAt, previous);
     return { txHash: ethers.keccak256(ethers.concat([digest, ethers.toBeHex(anchoredAt, 8)])), mock: true };
   }
 
+  #store(digest, professor, anchoredAt, previous) {
+    this.anchors.set(digest, { professor, anchoredAt, previous });
+    if (previous !== ethers.ZeroHash) this.successors.set(previous, digest);
+  }
+
   async getAnchor(digest) {
-    return this.anchors.get(digest) ?? null;
+    const a = this.anchors.get(digest);
+    return a ? { ...a, next: this.successors.get(digest) ?? ethers.ZeroHash } : null;
   }
 
   /** Rindërton ankorimet e ruajtura (mock jeton në memorie) pas rinisjes së serverit. */
-  restoreAnchor(digest, professor, anchoredAt) {
-    this.anchors.set(digest, { professor: ethers.getAddress(professor), anchoredAt: Math.floor(new Date(anchoredAt).getTime() / 1000) });
+  restoreAnchor(digest, professor, anchoredAt, previous = ethers.ZeroHash) {
+    this.#store(digest, ethers.getAddress(professor), Math.floor(new Date(anchoredAt).getTime() / 1000), previous);
   }
 
   async verifyDeployment() {}

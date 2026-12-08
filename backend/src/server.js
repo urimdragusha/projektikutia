@@ -43,9 +43,6 @@ if (config.dataEncryptionKey) {
 } else {
   console.warn('⚠ DATA_ENCRYPTION_KEY mungon — të dhënat mbeten vetëm në memorie (humbasin në rinisje).');
 }
-if (blockchain.mode === 'mock') {
-  for (const p of deps.sems.proofs()) if (p.mock) blockchain.restoreAnchor(p.digest, p.professor, p.anchoredAt);
-}
 deps.nonceStore.start();
 const app = createApp(deps);
 

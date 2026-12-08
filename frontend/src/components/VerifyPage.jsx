@@ -94,12 +94,24 @@ export default function VerifyPage({ initial }) {
             </div>
           </div>
 
+          {result.superseded && (
+            <p className="mt-3 rounded-md border border-warn/30 bg-warn-soft px-3.5 py-2.5 text-sm text-warn">
+              Kujdes: ky version i notës është zëvendësuar me një ndryshim më të ri. Kërko kredencialin aktual nga studenti.
+            </p>
+          )}
+
           <dl className="card mt-4 divide-y divide-line text-sm">
             <Row label="Lënda">{result.course.name}</Row>
             <Row label="Nota">
               <span className="font-serif text-xl">{result.grade}</span>
             </Row>
             <Row label="Nënshkruar më">{formatDateTime(result.signedAt)}</Row>
+            {result.revision && (
+              <Row label="Ndryshim notë">
+                <span>{result.revision.reason || '—'}</span>
+                <span className="addr mt-0.5 block break-all">zëvendëson {result.revision.previous}</span>
+              </Row>
+            )}
             {result.signer && (
               <Row label="Nënshkruar nga">
                 <span className="addr" title={result.signer}>

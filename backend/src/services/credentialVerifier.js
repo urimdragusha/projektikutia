@@ -1,7 +1,7 @@
 import { ethers } from 'ethers';
 import { badRequest, HttpError } from '../utils/errors.js';
 import { COURSES } from './semsStore.js';
-import { buildGradeMessage, gradeDigest, gradeDomain, recoverGradeSigner } from './gradeProof.js';
+import { REASON_MAX, ZERO_HASH, buildGradeMessage, gradeDigest, gradeDomain, recoverGradeSigner } from './gradeProof.js';
 
 /**
  * Verifikim publik (pa kyçje) i një note të nënshkruar.
@@ -12,7 +12,7 @@ import { buildGradeMessage, gradeDigest, gradeDomain, recoverGradeSigner } from 
  *   INVALID     — nënshkrim i gabuar, nota e ndryshuar, ose nënshkruesi nuk është/nuk ka qenë profesor
  */
 export async function verifyCredential({ config, blockchain }, payload) {
-  const { student, course, grade, timestamp, signature } = payload ?? {};
+  const { student, course, grade, timestamp, signature, previous = ZERO_HASH, reason: changeReason = '' } = payload ?? {};
   const courseInfo = COURSES.find((c) => c.code === course);
   if (
     !ethers.isAddress(student) ||
@@ -23,13 +23,16 @@ export async function verifyCredential({ config, blockchain }, payload) {
     !Number.isInteger(timestamp) ||
     timestamp <= 0 ||
     typeof signature !== 'string' ||
-    signature.length > 200
+    signature.length > 200 ||
+    !ethers.isHexString(previous, 32) ||
+    typeof changeReason !== 'string' ||
+    changeReason.length > REASON_MAX
   ) {
     throw badRequest('INVALID_CREDENTIAL', 'Kredenciali i notës është i paplotë ose i pavlefshëm.');
   }
 
   const domain = gradeDomain(config);
-  const message = buildGradeMessage({ student, courseCode: course, grade, timestamp });
+  const message = buildGradeMessage({ student, courseCode: course, grade, timestamp, previous, reason: changeReason });
   const digest = gradeDigest(domain, message);
 
   const base = {
@@ -38,6 +41,7 @@ export async function verifyCredential({ config, blockchain }, payload) {
     grade,
     student: message.student,
     signedAt: new Date(timestamp * 1000).toISOString(),
+    revision: previous === ZERO_HASH ? null : { previous, reason: changeReason },
     network: { chainId: config.chainId, contractAddress: config.contractAddress, mock: config.mockChain },
   };
 
@@ -50,14 +54,16 @@ export async function verifyCredential({ config, blockchain }, payload) {
   }
 
   const [anchor, roleNow] = await Promise.all([blockchain.getAnchor(digest), blockchain.getRole(signer)]); // 503 nëse RPC bie
-  const anchoredBySigner = Boolean(anchor) && anchor.professor === signer;
+  // `previous` te kontrata dërgohet veç nënshkrimit, prandaj duhet të përputhet me atë të nënshkruar.
+  const anchoredBySigner = Boolean(anchor) && anchor.professor === signer && anchor.previous === previous;
+  const superseded = anchoredBySigner && anchor.next !== ZERO_HASH;
   const signerIsProfessorNow = roleNow === 'PROFESSOR';
 
   let status = 'INVALID';
   let reason = 'Nënshkruesi nuk është profesor i autorizuar, ose nota është ndryshuar pas nënshkrimit.';
   if (anchoredBySigner) {
     status = 'VERIFIED';
-    reason = null;
+    reason = superseded ? 'Ky version është zëvendësuar me një ndryshim më të ri të notës.' : null;
   } else if (signerIsProfessorNow) {
     status = 'SIGNED_ONLY';
     reason = 'Nënshkrimi është i vlefshëm, por hash-i nuk është ankoruar ende në blockchain.';
@@ -69,6 +75,7 @@ export async function verifyCredential({ config, blockchain }, payload) {
     reason,
     signer,
     signerIsProfessorNow,
+    superseded,
     anchor: anchor ? { professor: anchor.professor, anchoredAt: new Date(anchor.anchoredAt * 1000).toISOString() } : null,
   };
 }
