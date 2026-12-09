@@ -7,7 +7,7 @@ Serveri nuk ruan asnjë fjalëkalim dhe **e rilexon rolin nga blockchain-i në �
 edhe sesioni aktiv ndërpritet menjëherë.
 
 - **Studenti** sheh notat e veta, vijueshmërinë e orëve dhe paraqet/anulon provimet e afatit.
-- **Profesori** vendos nota 5–10 (vetëm për ata që e kanë paraqitur provimin) dhe mban vijueshmërinë e orëve. **Çdo notë nënshkruhet me portofolin e tij (EIP-712)** dhe hash-i i saj ankorohet në Sepolia.
+- **Profesori** vendos nota 5–10 (vetëm për ata që e kanë paraqitur provimin) dhe mban vijueshmërinë e orëve. **Çdo notë nënshkruhet me portofolin e tij (EIP-712)**, regjistrohet si **TAR në Compellio Registry API** (ndryshimi = version i ri) dhe hash-i i saj ankorohet në Sepolia.
 - **Studenti** ka edhe **Transkriptën**: tabela e notave me profesorin që e nënshkroi secilën, grafiku i notave dhe historia e ndryshimeve me arsye (mund të printohet/ruhet si PDF).
 - **Notat nuk ndryshohen në heshtje:** çdo ndryshim kërkon **arsye**, nënshkruhet dhe ankorohet si version i ri i lidhur me paraprakun. **Vijueshmëria kyçet** me mbylljen e orës dhe nuk ndryshohet më nga askush.
 - **Kushdo** (punëdhënës, fakultet tjetër) verifikon një notë pa u kyçur, me link ose QR nga studenti (`/?verify=…`).
@@ -17,6 +17,8 @@ edhe sesioni aktiv ndërpritet menjëherë.
 /contracts   ChainAuth.sol (Solidity ^0.8.20)
 /backend     Node.js · Express 5 · Ethers v6 · JWT në cookie HttpOnly · teste node:test
 /frontend    React · Vite · Tailwind CSS · Ethers v6
+/registry    docker-compose.yml i Compellio Registry API (DCAP.Web + Anvil) për nisje lokale
+/dorezimi    raporti PoC (shablloni BlockJump → DOCX/PDF) dhe skenari i videos demo
 ```
 
 ---
@@ -33,7 +35,7 @@ edhe sesioni aktiv ndërpritet menjëherë.
 ## Portofolat demo
 
 Në faqen e hyrjes ka dy butona: **Hyr si student** dhe **Hyr si profesor**. Secili përdor një portofol demo
-(çelësat janë te `frontend/src/lib/demoWallets.js` dhe `test-wallets.txt`). Mesazhi SIWE nënshkruhet në shfletues
+(çelësat janë te `frontend/src/lib/demoWallets.js`). Mesazhi SIWE nënshkruhet në shfletues
 dhe serveri e verifikon saktësisht si një nënshkrim nga MetaMask, pastaj pyet kontratën për rolin.
 
 | Roli | Adresa |
@@ -44,8 +46,8 @@ dhe serveri e verifikon saktësisht si një nënshkrim nga MetaMask, pastaj pyet
 > Këta çelësa janë publikë. Përdori vetëm për demonstrim. Për t'i fshehur butonat: `VITE_DEMO_WALLETS=false` në `frontend/.env`.
 
 **Skenari i shkurtër:** hyr si student → *Provimet* → paraqit *Teknologjitë Blockchain* → dil → hyr si profesor →
-vendos notën për *Arbër Krasniqi* (nënshkruhet automatikisht me portofolin demo) → dil → hyr si student → nota shfaqet me adresën e profesorit
-dhe shenjën *Ankoruar* → **Ndaj / QR** → hap linkun në një dritare private: faqja e verifikimit tregon **Nota është e verifikuar**.
+vendos notën për *Arbër Krasniqi* (nënshkruhet automatikisht me portofolin demo) → shfaqet *Compellio TAR v1* → ndrysho notën me arsye → *Compellio TAR v2* →
+dil → hyr si student → nota shfaqet me adresën e profesorit dhe shenjat *Ankoruar* dhe *Compellio TAR* → **Ndaj / QR** → hap linkun në një dritare private: faqja e verifikimit tregon **Nota është e verifikuar**.
 
 Për të hyrë me **MetaMask-un tënd**, shto adresën te `backend\.env` (`MOCK_STUDENTS=` ose `MOCK_PROFESSORS=`) dhe
 rinis me `stop.bat` / `start.bat`. Një student i ri merr automatikisht një dosje bosh.
@@ -108,6 +110,66 @@ Profesori                     Backend                                 ChainAuth 
 
 ---
 
+## Compellio Registry API — çdo notë është TAR
+
+SEMS përdor **[Compellio Registry API](https://docs.compellio.com/registry/api/reference)** si regjistër të pandryshueshëm të notave
+(`backend/src/services/compellioRegistry.js`).
+
+```
+Profesori nënshkruan notën (EIP-712)
+   └─► POST /api/sems/grade
+         ├─ Compellio: POST /api/v1/TAR            (nota e parë → TAR i ri, version 1)
+         │             PUT  /api/v1/TAR/{tarId}    (ndryshim note → version i ri i të njëjtit TAR)
+         ├─ ChainAuth: anchorGrade(digest)          (opsionale, Sepolia)
+         └─ DAR: ruhet nota + { tarId, receipt, version, checksum }
+
+Verifikuesi (pa kyçje) ─► POST /api/verify
+         └─ Compellio: GET /api/v1/TAR/version/{tarId}:{v}  (ose /receipt/{id})
+                       → gradeDigest + signer duhet të përputhen me notën e paraqitur
+                       → SHA-256(JCS(payload)) == checksum i Registry-t
+                       GET /api/v1/TAR/{tarId}  → ka version më të ri? → "i zëvendësuar"
+         └─ Blockchain: eth_call getChecksum(version) te kontrata e TAR-it
+                       (adresa = pjesa e fundit e urn:tar:eip155.<chain>:<adresa>)
+                       → duhet të jetë i njëjtë me SHA-256(JCS(payload))
+```
+
+- **Verifikimi sipas hapit 5 të *Getting Started*:** payload-i i TAR-it kanonikalizohet me JCS (RFC 8785, `backend/src/services/jcs.js`),
+  hash-ohet me SHA-256 dhe krahasohet me checksum-in që ruan smart contract-i i TAR-it. Kështu verifikuesi nuk i beson as serverit SEMS
+  as bazës së Registry-t: nëse dikush ndryshon TAR-in jashtë zinxhirit, statusi bëhet `MISMATCH`.
+  RPC-ja merret nga `COMPELLIO_CHAIN_RPC` (me Registry lokal: `http://localhost:8545` automatikisht).
+
+- **Përmbajtja e TAR-it:** `{ type: "SEMS.GradeRecord", gradeDigest, previousDigest, signer, signedAt, eip712Domain }`.
+  Asnjë emër, indeks apo notë (GDPR): nota nuk mund të lexohet nga Registry, vetëm të vërtetohet.
+- **Autentifikimi:** `POST /api/v1/Token` (Email + PassWord) → `x-session-key`; token-i ripërdoret dhe rinovohet automatikisht pas `401`.
+- **Fail-closed në shkrim:** nëse Registry nuk përgjigjet, nota **nuk ruhet** (`502 REGISTRY_FAILED`) dhe profesori riprovon.
+  Në verifikim, Registry jashtë funksionit shfaqet `UNAVAILABLE` pa e rrëzuar faqen.
+- **Statuset e Registry në verifikim:** `REGISTERED`, `MISMATCH` (nota e manipuluar), `NOT_FOUND`, `NOT_REGISTERED`, `UNAVAILABLE`.
+  Nota është `VERIFIED` nëse është ankoruar on-chain **ose** është regjistruar në Compellio dhe nënshkruesi është profesor.
+- **Linku/QR** i studentit përmban edhe `registry: { tarId, receipt, version }`, që kushdo ta kontrollojë TAR-in edhe drejtpërdrejt në Compellio.
+
+### Nisja e Registry-t të vërtetë (sipas BlockJump *Getting Started*)
+
+Registry API punon **në laptop me Docker** (imazhi zyrtar `ghcr.io/compellio/dcap-web` + blockchain lokal Anvil). Nuk kërkon llogari as fjalëkalim.
+
+1. Instalo **Docker Desktop** (https://www.docker.com/products/docker-desktop/) dhe hape.
+2. Kliko **`start.bat`**: nëse gjen Docker, nis vetë `registry\docker-compose.yml` dhe e lidh backend-in me `http://localhost:8080`.
+   Dritarja *SEMS Backend* duhet të shkruajë `✔ Compellio Registry (LIVE): lidhja funksionon`.
+3. Kontrollo: Swagger `http://localhost:8080/swagger`, blockchain lokal `:8545`, explorer `http://localhost:5100`.
+
+Manualisht: `cd registry; docker compose up -d` dhe te `backend\.env`: `COMPELLIO_URL=http://localhost:8080`.
+
+| Variabla (`backend\.env`) | Kuptimi |
+|---|---|
+| `COMPELLIO_URL` | `http://localhost:8080` (Registry lokal) ose `https://registry.api.gateway.compellio.com` (Gateway). E vendosur → `live`. |
+| `COMPELLIO_EMAIL`, `COMPELLIO_PASSWORD` | Vetëm për [Compellio Gateway](https://console.gateway.compellio.com) (closed alpha, me ftesë). Registry lokal nuk i kërkon. |
+| `COMPELLIO_MODE` | `live` / `mock` / `off`. Bosh dhe pa URL: `mock` (Registry i simuluar në memorie, rindërtohet nga DAR). |
+| `COMPELLIO_ASSET_PROFILE` | (Opsionale) tarId i një Asset Profile, dërgohet si `@context`. |
+| `COMPELLIO_CHAIN_RPC` | RPC i zinxhirit të TAR-eve, për checksum-in on-chain. Bosh me Registry lokal → `http://localhost:8545`. |
+
+Regjistrimet në Registry shkojnë **një nga një** (DCAP.Web nuk mbështet regjistrime paralele).
+
+---
+
 ## DAR — ruajtje e enkriptuar (Data At Rest)
 
 Gjendja e SEMS (studentët, notat dhe provat e tyre, paraqitjet, vijueshmëria, nënshkrimet e përdorura) ruhet në **një skedar të vetëm të enkriptuar**
@@ -161,7 +223,21 @@ Hap **http://localhost:5173** (saktësisht `localhost` — domain-i duhet të p�
 cd backend; npm test
 ```
 
-24 teste: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
+**Test me Registry-n e vërtetë** (pas `cd registry; docker compose up -d`):
+
+```powershell
+cd backend; $env:COMPELLIO_LIVE_URL="http://localhost:8080"; npm run test:live
+```
+
+Ky test regjistron një notë si TAR real, e ndryshon (v2), verifikon checksum-in në smart contract-in e TAR-it dhe kontrollon që nota e vjetër shfaqet si e zëvendësuar.
+U kalua me `ghcr.io/compellio/dcap-web` më 9.12.2026. Gjetjet nga Registry-i real: checksum = SHA-256 e tekstit që kthen
+`/api/v1/TAR/version/canonicalized/{tarId}:{v}`, dhe kontrata i numëron versionet nga 0 (`getChecksum(version - 1)`).
+
+37 teste. Verifikimi sipas udhëzuesit (4): JCS (RFC 8785), leximi i checksum-it nga kontrata e TAR-it me `eth_call`, TAR i ndryshuar jashtë zinxhirit → `MISMATCH`.
+Compellio (9): Registry lokal pa autentifikim dhe pa regjistrime paralele, klienti HTTP kundrejt një serveri që imiton Registry API-n (Token, `x-session-key`, rihyrje pas `401`, POST/PUT/GET TAR),
+nota → TAR dhe ndryshimi → version 2, notë e manipuluar → `MISMATCH`, Registry jashtë funksionit (`502` në shkrim, `UNAVAILABLE` në verifikim),
+rindërtimi i mock-ut pas rinisjes (DAR) dhe zgjedhja e modalitetit nga konfigurimi.
+Të tjerat: hyrje e vlefshme, replay (nonce i ripërdorur / i skaduar / mesazh i ndryshuar), portofol pa rol → `403`,
 Kill-Switch në mes të sesionit, studenti nuk mund të vendosë nota, paraqitja e provimit dhe vijueshmëria, nota e profesorit i shfaqet studentit,
 logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe nota EIP-712 (ankorim, kredencial i manipuluar, nënshkrim i huaj / i skaduar / i ripërdorur, Kill-Switch pas ankorimit, ndryshim notë me arsye dhe histori, nota të nënshkruara nga profesorët e tjerë, kyçje e vijueshmërisë) dhe ruajtja e enkriptuar DAR (rinisje, çelës i gabuar, skedar i ndryshuar).
 
@@ -169,15 +245,15 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe n
 
 | Metoda | Rruga | Përshkrimi |
 |---|---|---|
-| GET | `/api/config` | Chain ID, adresa e kontratës, domain-i, mock |
+| GET | `/api/config` | Chain ID, adresa e kontratës, domain-i, mock, modaliteti i Compellio Registry |
 | GET | `/api/auth/nonce/:address` | Nonce + mesazh SIWE |
 | POST | `/api/auth/verify` | `{ message, signature, address }` → cookie sesioni, `{ address, role }` |
 | GET | `/api/auth/me` | Sesioni aktual |
 | POST | `/api/auth/logout` | Mbyll sesionin |
 | GET | `/api/sems/me` | Profesor: lënda, studentët, orët · Student: notat, vijueshmëria, provimet |
 | POST | `/api/sems/grade/prepare` | Profesor: `{ studentId, grade, reason? }` (arsye e detyrueshme kur ndryshon notë ekzistuese) → mesazhi EIP-712 |
-| POST | `/api/sems/grade` | Profesor: `{ studentId, grade, reason?, timestamp, signature }` (5–10, provimi i paraqitur) → ruan dhe ankoron hash-in |
-| POST | `/api/verify` | **Publik:** `{ student, course, grade, timestamp, previous?, reason?, signature }` → `VERIFIED` / `SIGNED_ONLY` / `INVALID` |
+| POST | `/api/sems/grade` | Profesor: `{ studentId, grade, reason?, timestamp, signature }` (5–10, provimi i paraqitur) → regjistron TAR-in në Compellio, ankoron hash-in dhe ruan notën |
+| POST | `/api/verify` | **Publik:** `{ student, course, grade, timestamp, previous?, reason?, signature, registry? }` → `VERIFIED` / `SIGNED_ONLY` / `INVALID` + `registry.status` nga Compellio |
 | POST | `/api/sems/lecture` | Profesor: shton një orë të re |
 | POST | `/api/sems/attendance/lock` | Profesor: `{ lecture }` → kyç orën (e pakthyeshme) |
 | POST | `/api/sems/attendance` | Profesor: `{ lecture, studentId, present }` |
@@ -188,6 +264,7 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe n
 - Sesionet, nonce-t dhe sesionet e revokuara janë në memorie (humbasin në rinisje). Të dhënat akademike ruhen në skedarin e enkriptuar DAR vetëm nëse `DATA_ENCRYPTION_KEY` është vendosur.
 - Çdo profesor jep të njëjtën lëndë (*Teknologjitë Blockchain*); lidhja portofol → student është në backend.
 - Në modalitetin mock, dy portofolat demo janë gjithmonë të regjistruar; ankorimet mock rindërtohen nga skedari DAR (pa `DATA_ENCRYPTION_KEY` humbasin në rinisje; në Sepolia vazhdojnë të verifikohen gjithmonë).
-- Notat e të dhënave fillestare (seed) nuk janë të nënshkruara; vetëm notat e vendosura nga profesori kanë kredencial.
+- Notat e të dhënave fillestare (seed) janë të nënshkruara nga profesorët demo, por nuk janë regjistruar në Compellio Registry; vetëm notat e vendosura nga profesori në portal bëhen TAR.
+- Pa Docker (dhe pa `COMPELLIO_URL`), Registry punon në modalitetin `mock` (i simuluar). Për thirrjet reale nis Registry-n lokal me Docker.
 - Frontend-i përdor paketën `qrcode` (shtohet automatikisht nga `npm install`).
 - Të gjithë emrat e studentëve janë fiktivë.

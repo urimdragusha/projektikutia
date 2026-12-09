@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test --test-reporter=spec"
+    "test": "node --test --test-reporter=spec",
+    "test:live": "node --env-file-if-exists=.env.live --test --test-reporter=spec test/live-registry.test.js"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

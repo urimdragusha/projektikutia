@@ -7,3 +7,5 @@ dist/
 .DS_Store
 test-wallets.txt
 backend/data/
+__pycache__/
+~$*

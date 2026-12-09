@@ -147,6 +147,22 @@ export class SemsStore {
     return list;
   }
 
+  #versions() {
+    return this.students.flatMap((s) => Object.values(s.grades).flatMap((g) => [...(g.history ?? []), g]));
+  }
+
+  /** Versionet e notave të regjistruara në Registry-n mock (për t'i rindërtuar pas rinisjes), sipas radhës. */
+  registryRecords() {
+    return this.#versions()
+      .filter((v) => v.proof?.registry?.mock)
+      .map((v) => ({ ref: v.proof.registry, digest: v.proof.digest, previous: v.proof.previous ?? ZERO_HASH, signer: v.by, timestamp: v.proof.timestamp }));
+  }
+
+  /** Referenca e TAR-it në Compellio për një hash note (nëse është regjistruar). */
+  registryRefFor(digest) {
+    return this.#versions().find((v) => v.proof?.digest === digest)?.proof.registry ?? null;
+  }
+
   #add(name, wallet, grades = {}, registered = []) {
     const id = this.students.length + 1;
     const student = {
@@ -189,8 +205,11 @@ export class SemsStore {
   #credential(s, code) {
     const g = s.grades[code];
     if (!g.proof || (g.proof.seed && !this.shareSeeds)) return null;
-    const { student, timestamp, signature, previous = ZERO_HASH } = g.proof;
-    return { student, course: code, grade: g.value, timestamp, previous, reason: g.reason ?? '', signature };
+    const { student, timestamp, signature, previous = ZERO_HASH, registry } = g.proof;
+    const credential = { student, course: code, grade: g.value, timestamp, previous, reason: g.reason ?? '', signature };
+    // Referenca e TAR-it: verifikuesi mund ta kontrollojë notën drejtpërdrejt në Compellio Registry.
+    if (registry) credential.registry = { tarId: registry.tarId, receipt: registry.receipt, version: registry.version };
+    return credential;
   }
 
   /** Pamja e studentit: vetëm të dhënat e veta. */

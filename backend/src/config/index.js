@@ -81,7 +81,34 @@ export function loadConfig(env = process.env) {
     throw new Error('DATA_ENCRYPTION_KEY duhet të jetë 64 karaktere hex (32 byte). Gjenero: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"');
   }
 
+  // Compellio Registry API: 'live' kur jepet COMPELLIO_URL (p.sh. DCAP.Web lokal në Docker, pa autentifikim)
+  // ose kredencialet e Compellio Gateway; përndryshe 'mock' (Registry i simuluar). 'off' e çaktivizon.
+  const compellioEmail = (env.COMPELLIO_EMAIL || '').trim();
+  const compellioPassword = env.COMPELLIO_PASSWORD || '';
+  const hasGatewayCreds = Boolean(compellioEmail && compellioPassword);
+  const compellioMode = (env.COMPELLIO_MODE || (env.COMPELLIO_URL || hasGatewayCreds ? 'live' : 'mock')).trim().toLowerCase();
+  if (!['live', 'mock', 'off'].includes(compellioMode)) throw new Error('COMPELLIO_MODE duhet të jetë live, mock ose off.');
+  if (Boolean(compellioEmail) !== Boolean(compellioPassword)) {
+    throw new Error('COMPELLIO_EMAIL dhe COMPELLIO_PASSWORD jepen bashkë (vetëm për Compellio Gateway; Registry lokal nuk i kërkon).');
+  }
+  const compellioUrl = (env.COMPELLIO_URL || (hasGatewayCreds ? 'https://registry.api.gateway.compellio.com' : 'http://localhost:8080')).trim();
+  try {
+    if (new URL(compellioUrl).protocol !== 'https:' && compellioMode === 'live' && isProduction) throw new Error();
+  } catch {
+    throw new Error(`COMPELLIO_URL i pavlefshëm: "${compellioUrl}"`);
+  }
+
   return Object.freeze({
+    compellio: Object.freeze({
+      mode: compellioMode,
+      url: compellioUrl,
+      email: compellioEmail,
+      password: compellioPassword,
+      assetProfile: (env.COMPELLIO_ASSET_PROFILE || '').trim(),
+      // RPC i zinxhirit ku Registry vendos kontratat e TAR-eve (për verifikimin e checksum-it on-chain).
+      chainRpc: (env.COMPELLIO_CHAIN_RPC ?? (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(compellioUrl) ? 'http://localhost:8545' : '')).trim(),
+      timeoutMs: int(env.COMPELLIO_TIMEOUT_MS, 15_000),
+    }),
     nodeEnv,
     isProduction,
     port: int(env.PORT, 4000),

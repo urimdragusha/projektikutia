@@ -49,8 +49,8 @@ export default function VerifyPage({ initial }) {
       <p className="font-serif text-xl text-primary">SEMS</p>
       <h1 className="mt-6 text-3xl">Verifiko një notë</h1>
       <p className="mt-2 text-muted">
-        Kontrollon që nota është nënshkruar nga një profesor i autorizuar dhe që hash-i i saj është ankoruar në kontratën ChainAuth në Sepolia. Nuk
-        nevojitet kyçje.
+        Kontrollon që nota është nënshkruar nga një profesor i autorizuar, që hash-i i saj është regjistruar në Compellio Registry (TAR) dhe/ose
+        ankoruar në kontratën ChainAuth në Sepolia. Nuk nevojitet kyçje.
       </p>
 
       <form
@@ -130,6 +130,11 @@ export default function VerifyPage({ initial }) {
                 <span className="text-muted">jo</span>
               )}
             </Row>
+            {result.registry && result.registry.status !== 'DISABLED' && (
+              <Row label="Compellio Registry">
+                <RegistryStatus registry={result.registry} />
+              </Row>
+            )}
             <Row label="Hash (EIP-712)">
               <span className="addr break-all">{result.digest}</span>
             </Row>
@@ -152,6 +157,52 @@ export default function VerifyPage({ initial }) {
         </a>
       </p>
     </main>
+  );
+}
+
+const REGISTRY = {
+  REGISTERED: { tone: 'ok', text: 'Regjistruar ✓' },
+  MISMATCH: { tone: 'bad', text: 'Nuk përputhet me TAR-in' },
+  NOT_FOUND: { tone: 'bad', text: 'TAR nuk u gjet' },
+  NOT_REGISTERED: { tone: 'warn', text: 'Nuk është regjistruar' },
+  UNAVAILABLE: { tone: 'warn', text: 'Registry nuk u arrit' },
+};
+
+/** Rezultati i kontrollit të pavarur në Compellio Registry: TAR-i, versioni dhe checksum-i. */
+function RegistryStatus({ registry }) {
+  const r = REGISTRY[registry.status] ?? { tone: 'warn', text: registry.status };
+  return (
+    <>
+      <Chip tone={r.tone}>{r.text}</Chip>
+      {registry.mock && <span className="ml-2"><Chip tone="info">mock</Chip></span>}
+      {registry.superseded && <span className="ml-2"><Chip tone="warn">version i vjetër</Chip></span>}
+      {(registry.tarId || registry.receipt) && (
+        <span className="addr mt-1 block break-all">
+          {registry.tarId ?? `receipt ${registry.receipt}`}
+          {registry.version ? ` · v${registry.version}` : ''}
+        </span>
+      )}
+      {registry.checksum && <span className="addr block break-all text-muted">checksum {registry.checksum}</span>}
+      {registry.integrity && <Integrity integrity={registry.integrity} />}
+    </>
+  );
+}
+
+const ON_CHAIN = {
+  MATCH: { tone: 'ok', text: 'Checksum on-chain përputhet ✓' },
+  MISMATCH: { tone: 'bad', text: 'Checksum on-chain NUK përputhet' },
+  NOT_FOUND: { tone: 'warn', text: 'Checksum mungon në kontratë' },
+  UNAVAILABLE: { tone: 'warn', text: 'Blockchain-i nuk u arrit' },
+};
+
+/** Hapi "Verify" i Compellio: SHA-256(JCS(payload)) krahasuar me checksum-in në smart contract-in e TAR-it. */
+function Integrity({ integrity }) {
+  const c = ON_CHAIN[integrity.onChain];
+  return (
+    <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      <Chip tone={integrity.registryMatches ? 'ok' : 'bad'}>SHA-256(JCS) {integrity.registryMatches ? '= Registry ✓' : '≠ Registry'}</Chip>
+      {c && <Chip tone={c.tone}>{c.text}</Chip>}
+    </span>
   );
 }
 

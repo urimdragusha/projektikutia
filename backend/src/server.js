@@ -43,6 +43,19 @@ if (config.dataEncryptionKey) {
 } else {
   console.warn('⚠ DATA_ENCRYPTION_KEY mungon — të dhënat mbeten vetëm në memorie (humbasin në rinisje).');
 }
+if (deps.registry.mode === 'live') {
+  try {
+    await deps.registry.client.verifyConnection();
+    console.log(`✔ Compellio Registry (LIVE): lidhja funksionon te ${config.compellio.url}`);
+  } catch (err) {
+    console.warn(
+      `⚠ Compellio Registry (LIVE) te ${config.compellio.url}: ${err.cause?.code ?? err.message}\n` +
+        '  A është nisur Registry? (cd registry; docker compose up -d) — notat nuk ruhen derisa Registry të përgjigjet.',
+    );
+  }
+} else {
+  console.log(`ℹ Compellio Registry: modaliteti ${deps.registry.mode.toUpperCase()}${deps.registry.mode === 'mock' ? ' (i simuluar; për Registry-n e vërtetë: cd registry; docker compose up -d dhe COMPELLIO_URL=http://localhost:8080 te .env)' : ''}`);
+}
 deps.nonceStore.start();
 const app = createApp(deps);
 

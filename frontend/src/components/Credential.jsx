@@ -5,10 +5,23 @@ import { etherscanTx } from '../lib/wallet.js';
 import { shortAddress } from '../lib/format.js';
 import { Chip } from './ui.jsx';
 
-/** Statusi i vërtetimit të një note: nënshkruar (EIP-712) dhe/ose ankoruar on-chain. */
+/** Statusi i vërtetimit të një note: nënshkruar (EIP-712), ankoruar on-chain dhe regjistruar në Compellio Registry. */
 export function ProofBadge({ grade }) {
   const proof = grade?.proof;
   if (!proof) return grade?.value != null ? <Chip>Pa nënshkrim</Chip> : null;
+  const reg = proof.registry;
+  if (!reg) return <ChainBadge proof={proof} />;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <ChainBadge proof={proof} />
+      <span title={`${reg.tarId ?? `receipt ${reg.receipt}`} · v${reg.version ?? '?'}${reg.checksum ? ` · ${reg.checksum}` : ''}`}>
+        <Chip tone={reg.mock ? 'info' : 'ok'}>Compellio TAR v{reg.version ?? '?'}{reg.mock ? ' (mock)' : ''}</Chip>
+      </span>
+    </span>
+  );
+}
+
+function ChainBadge({ proof }) {
   if (proof.seed) return <Chip tone="ok">Nënshkruar ✓</Chip>;
   if (!proof.txHash) return <Chip tone="warn">Nënshkruar · pa ankorim</Chip>;
   if (proof.mock) return <Chip tone="info">Ankoruar (mock)</Chip>;
@@ -65,7 +78,7 @@ export function ShareDialog({ course, onClose }) {
         </div>
 
         <p className="mt-4 text-sm text-muted">
-          Kushdo që e hap këtë link ose skanon QR-në verifikon nëse nota është nënshkruar nga profesori dhe ankoruar në blockchain. Linku nuk
+          Kushdo që e hap këtë link ose skanon QR-në verifikon nëse nota është nënshkruar nga profesori, regjistruar në Compellio Registry dhe ankoruar në blockchain. Linku nuk
           përmban emrin tënd.
         </p>
         <input readOnly value={link} onFocus={(e) => e.target.select()} className="select mt-3 w-full font-mono text-xs" aria-label="Linku i verifikimit" />

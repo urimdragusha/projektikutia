@@ -16,7 +16,7 @@ import {
 } from '../services/gradeProof.js';
 
 export function createSemsRouter(deps) {
-  const { sems, auditLog, config, blockchain } = deps;
+  const { sems, auditLog, config, blockchain, registry } = deps;
   const router = Router();
   router.use(requireClearance(deps));
 
@@ -75,6 +75,10 @@ export function createSemsRouter(deps) {
     if (Math.abs(Date.now() / 1000 - timestamp) > GRADE_TTL_SEC) {
       throw badRequest('SIGNATURE_EXPIRED', 'Nënshkrimi ka skaduar. Provo përsëri.');
     }
+    // Replay i nënshkrimit të versionit aktual: raportohet si duplikat, jo si "nota e njëjtë".
+    if (sems.currentGrade(s).proof?.signature === signature) {
+      throw new HttpError(409, 'DUPLICATE_SIGNATURE', 'Ky nënshkrim është përdorur tashmë.');
+    }
     const { previous, reason } = revisionOf(s, grade, req.body);
 
     const domain = gradeDomain(config);
@@ -85,6 +89,11 @@ export function createSemsRouter(deps) {
     }
     const digest = gradeDigest(domain, message);
     if (sems.digestUsed(digest)) throw new HttpError(409, 'DUPLICATE_SIGNATURE', 'Ky nënshkrim është përdorur tashmë.');
+
+    // Compellio Registry: nota e parë → TAR i ri; ndryshimi → version i ri i TAR-it të notës paraprake.
+    // Bëhet para ankorimit: nëse Registry dështon, asgjë nuk ruhet dhe profesori mund të riprovojë.
+    const previousRef = previous !== ZERO_HASH ? (sems.currentGrade(s).proof?.registry ?? null) : null;
+    const registryRef = await registry.recordGrade({ digest, previous, signer, timestamp, domain }, previousRef);
 
     const anchor = blockchain.canAnchor ? await blockchain.anchorGrade(digest, previous, signature) : null;
     sems.setGrade(
@@ -101,6 +110,7 @@ export function createSemsRouter(deps) {
         txHash: anchor?.txHash ?? null,
         mock: anchor?.mock ?? false,
         anchoredAt: anchor ? new Date().toISOString() : null,
+        registry: registryRef,
       },
       reason,
     );
@@ -108,9 +118,11 @@ export function createSemsRouter(deps) {
       actor: req.user.address,
       action: reason ? 'CHANGE_GRADE' : 'SET_GRADE',
       target: `${s.index} ${s.name}`,
-      details: `nota ${grade}${reason ? ` · arsye: ${reason}` : ''} · ${digest.slice(0, 12)}… ${anchor ? 'ankoruar' : 'pa ankorim'}`,
+      details: `nota ${grade}${reason ? ` · arsye: ${reason}` : ''} · ${digest.slice(0, 12)}… ${anchor ? 'ankoruar' : 'pa ankorim'}${
+        registryRef ? ` · Compellio TAR ${registryRef.tarId ?? registryRef.receipt} v${registryRef.version ?? '?'}` : ''
+      }`,
     });
-    res.json({ ok: true, digest, anchored: Boolean(anchor), txHash: anchor?.txHash ?? null });
+    res.json({ ok: true, digest, anchored: Boolean(anchor), txHash: anchor?.txHash ?? null, registry: registryRef });
   });
 
   router.post('/lecture', professorOnly, (req, res) => {

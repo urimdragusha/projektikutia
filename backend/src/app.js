@@ -13,6 +13,7 @@ import { SemsStore } from './services/semsStore.js';
 import { EncryptedFile } from './services/encryptedStorage.js';
 import { SessionRevocations } from './services/sessionRevocations.js';
 import { gradeDomain } from './services/gradeProof.js';
+import { createRegistry, gradeRecordPayload } from './services/compellioRegistry.js';
 
 /** Ndërton varësitë e aplikacionit (të injektueshme për testet). */
 export function createDeps(config, blockchain, overrides = {}) {
@@ -29,6 +30,14 @@ export function createDeps(config, blockchain, overrides = {}) {
     revocations: new SessionRevocations(),
     ...overrides,
   };
+  deps.registry ??= createRegistry(config);
+
+  // Registry i simuluar jeton në memorie: versionet e TAR-eve rindërtohen nga të dhënat e ruajtura.
+  if (deps.registry.mode === 'mock') {
+    for (const r of deps.sems.registryRecords()) {
+      deps.registry.client.restore(r.ref, gradeRecordPayload({ ...r, domain: gradeDomain(config) }));
+    }
+  }
 
   // Mock: blockchain-i jeton në memorie, prandaj ankorimet rindërtohen nga të dhënat e ruajtura.
   // Profesorët e notave fillestare (demo) regjistrohen vetëm këtu, kurrë në Sepolia.
@@ -71,13 +80,14 @@ export function createApp(deps) {
   app.use(cookieParser());
   app.use('/api', noStore, requireJsonForMutations);
 
-  app.get('/api/health', (req, res) => res.json({ status: 'ok', chainMode: deps.blockchain.mode }));
+  app.get('/api/health', (req, res) => res.json({ status: 'ok', chainMode: deps.blockchain.mode, registryMode: deps.registry.mode }));
   app.get('/api/config', (req, res) =>
     res.json({
       chainId: config.chainId,
       contractAddress: config.contractAddress,
       mockChain: config.mockChain,
       anchoring: deps.blockchain.canAnchor,
+      registry: { mode: deps.registry.mode, url: deps.registry.mode === 'live' ? config.compellio.url : null },
       domain: config.siweDomain,
     }),
   );

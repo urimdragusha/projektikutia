@@ -46,7 +46,7 @@ function Grades({ data, me, via, act }) {
   return (
     <>
       <p className="mb-4 text-sm text-muted">
-        Nota vendoset vetëm për studentët që e kanë paraqitur provimin. Çdo notë nënshkruhet me portofolin tënd (EIP-712) dhe hash-i i saj ankorohet në blockchain.
+        Nota vendoset vetëm për studentët që e kanë paraqitur provimin. Çdo notë nënshkruhet me portofolin tënd (EIP-712), regjistrohet si TAR në Compellio Registry dhe hash-i i saj ankorohet në blockchain.
       </p>
       <Table>
         <thead>

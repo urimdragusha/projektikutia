@@ -83,7 +83,7 @@ export default function Transcript({ student, summary, courses }) {
       <section className="mt-8">
         <h2 className="text-xl">Historia e ndryshimeve</h2>
         {revised.length === 0 ? (
-          <p className="mt-2 text-sm text-muted">Asnjë notë nuk është ndryshuar. Çdo ndryshim i ardhshëm regjistrohet këtu me arsyen dhe ankorohet në blockchain.</p>
+          <p className="mt-2 text-sm text-muted">Asnjë notë nuk është ndryshuar. Çdo ndryshim i ardhshëm regjistrohet këtu me arsyen, si version i ri në Compellio Registry, dhe ankorohet në blockchain.</p>
         ) : (
           <div className="mt-3 space-y-4">
             {revised.map((c) => (

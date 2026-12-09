@@ -7,11 +7,12 @@ import { REASON_MAX, ZERO_HASH, buildGradeMessage, gradeDigest, gradeDomain, rec
  * Verifikim publik (pa kyçje) i një note të nënshkruar.
  * Kredenciali = { student, course, grade, timestamp, signature } — e ndan vetë studenti (link/QR).
  *
- *   VERIFIED    — hash-i është ankoruar në kontratë nga i njëjti nënshkrues (profesor në atë moment)
+ *   VERIFIED    — hash-i është ankoruar në kontratë nga i njëjti nënshkrues (profesor në atë moment),
+ *                 ose është regjistruar në Compellio Registry (TAR) dhe nënshkruesi është profesor
  *   SIGNED_ONLY — nënshkrimi është i vlefshëm dhe nënshkruesi është profesor tani, por s'ka ankorim
  *   INVALID     — nënshkrim i gabuar, nota e ndryshuar, ose nënshkruesi nuk është/nuk ka qenë profesor
  */
-export async function verifyCredential({ config, blockchain }, payload) {
+export async function verifyCredential({ config, blockchain, registry, sems }, payload) {
   const { student, course, grade, timestamp, signature, previous = ZERO_HASH, reason: changeReason = '' } = payload ?? {};
   const courseInfo = COURSES.find((c) => c.code === course);
   if (
@@ -53,15 +54,23 @@ export async function verifyCredential({ config, blockchain }, payload) {
     throw err;
   }
 
-  const [anchor, roleNow] = await Promise.all([blockchain.getAnchor(digest), blockchain.getRole(signer)]); // 503 nëse RPC bie
+  // Referenca e TAR-it: nga kredenciali (studenti e ndan) ose nga dosja e serverit. Nuk i besohet verbërisht:
+  // TAR-i lexohet nga Compellio dhe hash-i + nënshkruesi duhet të përputhen.
+  const ref = registryRef(payload?.registry) ?? sems?.registryRefFor(digest) ?? null;
+  const [anchor, roleNow, registryCheck] = await Promise.all([
+    blockchain.getAnchor(digest), // 503 nëse RPC bie
+    blockchain.getRole(signer),
+    registry ? registry.check(ref, { digest, signer }) : { status: 'DISABLED' },
+  ]);
   // `previous` te kontrata dërgohet veç nënshkrimit, prandaj duhet të përputhet me atë të nënshkruar.
   const anchoredBySigner = Boolean(anchor) && anchor.professor === signer && anchor.previous === previous;
-  const superseded = anchoredBySigner && anchor.next !== ZERO_HASH;
   const signerIsProfessorNow = roleNow === 'PROFESSOR';
+  const registered = registryCheck.status === 'REGISTERED';
+  const superseded = (anchoredBySigner && anchor.next !== ZERO_HASH) || (registered && registryCheck.superseded === true);
 
   let status = 'INVALID';
   let reason = 'Nënshkruesi nuk është profesor i autorizuar, ose nota është ndryshuar pas nënshkrimit.';
-  if (anchoredBySigner) {
+  if (anchoredBySigner || (registered && signerIsProfessorNow)) {
     status = 'VERIFIED';
     reason = superseded ? 'Ky version është zëvendësuar me një ndryshim më të ri të notës.' : null;
   } else if (signerIsProfessorNow) {
@@ -77,5 +86,15 @@ export async function verifyCredential({ config, blockchain }, payload) {
     signerIsProfessorNow,
     superseded,
     anchor: anchor ? { professor: anchor.professor, anchoredAt: new Date(anchor.anchoredAt * 1000).toISOString() } : null,
+    registry: registryCheck,
   };
+}
+
+/** Pranon vetëm një referencë TAR të formuar mirë nga kredenciali; çdo gjë tjetër injorohet. */
+function registryRef(r) {
+  if (!r || typeof r !== 'object') return null;
+  const tarId = typeof r.tarId === 'string' && /^urn:tar:[A-Za-z0-9.:_-]{1,200}$/.test(r.tarId) ? r.tarId : null;
+  const receipt = typeof r.receipt === 'string' && /^[A-Za-z0-9-]{1,100}$/.test(r.receipt) ? r.receipt : null;
+  const version = Number.isInteger(r.version) && r.version > 0 ? r.version : null;
+  return tarId || receipt ? { tarId, receipt, version } : null;
 }

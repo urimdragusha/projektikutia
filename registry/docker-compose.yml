@@ -1,0 +1,44 @@
+# Compellio Registry API (DCAP.Web) lokal — sipas BlockJump "Getting Started" dhe github.com/compellio/DCAP.Web
+#   docker compose up -d     →  API: http://localhost:8080/api/v1/TAR   Swagger: http://localhost:8080/swagger
+#   Blockchain lokal (Anvil): http://localhost:8545   Explorer: http://localhost:5100
+# Te backend\.env:  COMPELLIO_URL=http://localhost:8080
+name: sems-registry
+
+services:
+  registry-api:
+    image: ghcr.io/compellio/dcap-web:latest
+    depends_on: [ ethereum ]
+    ports:
+      - "8080:8080"
+    environment:
+      # Çelës PUBLIK i Hardhat/Anvil, vetëm për zinxhirin lokal. KURRË në rrjet real.
+      DCAP__PrivateKey: 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+      DCAP__BlockchainUrl: http://ethereum:8545/
+      DCAP__BlockchainId: 31337
+      DCAP__UriPrefix: http://localhost:8080/
+      ASPNETCORE_ENVIRONMENT: Development
+    volumes:
+      - registry-data:/data
+
+  ethereum:
+    image: ghcr.io/foundry-rs/foundry:stable
+    entrypoint: [ "anvil" ]
+    command: [ "--host", "0.0.0.0", "--state", "/state/anvil.json", "--preserve-historical-states" ]
+    stop_grace_period: 30s
+    user: root
+    ports:
+      - "8545:8545"
+    volumes:
+      - anvil-state:/state
+
+  explorer:
+    image: otterscan/otterscan:latest
+    depends_on: [ ethereum ]
+    ports:
+      - "5100:80"
+    environment:
+      ERIGON_URL: "http://127.0.0.1:8545"
+
+volumes:
+  registry-data:
+  anvil-state:

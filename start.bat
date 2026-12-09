@@ -41,6 +41,20 @@ if not exist "backend\.env" (
   if errorlevel 1 goto :fail
 )
 
+rem --- Compellio Registry API lokal (Docker). Pa Docker: Registry i simuluar (mock). ---
+where docker >nul 2>nul
+if errorlevel 1 (
+  echo [i] Docker nuk u gjet: Compellio Registry punon ne modalitetin MOCK. Instalo Docker Desktop per Registry-n e vertete.
+) else (
+  echo [..] Po niset Compellio Registry API ^(http://localhost:8080^) me Docker...
+  docker compose -f "%~dp0registry\docker-compose.yml" up -d
+  if errorlevel 1 (
+    echo [!] Registry nuk u nis. A eshte i hapur Docker Desktop? Vazhdon ne modalitetin MOCK.
+  ) else (
+    set "COMPELLIO_URL=http://localhost:8080"
+  )
+)
+
 echo.
 echo [..] Po niset backend-i  ^(http://localhost:4000^)...
 start "SEMS Backend" /D "%~dp0backend" cmd /c "npm start || pause"
