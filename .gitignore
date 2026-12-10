@@ -9,3 +9,7 @@ test-wallets.txt
 backend/data/
 __pycache__/
 ~$*
+
+# Materiale dorëzimi (lokale, jo në repo)
+/dorezimi/
+KERKESAT-QE-MUNGOJNE.md

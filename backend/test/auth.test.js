@@ -124,7 +124,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(view.res.status, 200);
     assert.equal(view.json.role, 'PROFESSOR');
     assert.equal(view.json.course.name, 'Teknologjitë Blockchain');
-    assert.equal(view.json.students.length, 8);
+    assert.equal(view.json.students.length, 9, '8 studentë fillestarë + Urim Dragusha');
 
     const noCookie = await call('/api/sems/me');
     assert.equal(noCookie.res.status, 401);

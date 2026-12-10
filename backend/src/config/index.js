@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { ethers } from 'ethers';
-import { DEMO_PROFESSOR, DEMO_STUDENT } from '../demoWallets.js';
+import { DEMO_PROFESSOR, DEMO_STUDENT, URIM_STUDENT } from '../demoWallets.js';
 
 const unique = (list) => [...new Set(list)];
 
@@ -106,7 +106,7 @@ export function loadConfig(env = process.env) {
       password: compellioPassword,
       assetProfile: (env.COMPELLIO_ASSET_PROFILE || '').trim(),
       // RPC i zinxhirit ku Registry vendos kontratat e TAR-eve (për verifikimin e checksum-it on-chain).
-      chainRpc: (env.COMPELLIO_CHAIN_RPC ?? (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(compellioUrl) ? 'http://localhost:8545' : '')).trim(),
+      chainRpc: ((env.COMPELLIO_CHAIN_RPC || '').trim() || (/^https?:\/\/(localhost|127\.0\.0\.1)/.test(compellioUrl) ? 'http://localhost:8545' : '')).trim(),
       timeoutMs: int(env.COMPELLIO_TIMEOUT_MS, 15_000),
     }),
     nodeEnv,
@@ -125,7 +125,7 @@ export function loadConfig(env = process.env) {
     contractAddress: ethers.isAddress(contractAddress) ? ethers.getAddress(contractAddress) : null,
     mockChain,
     // Portofolat demo janë gjithmonë të regjistruar në mock; shto të tjerët me MOCK_STUDENTS / MOCK_PROFESSORS.
-    mockStudents: unique([DEMO_STUDENT, ...addressList(env.MOCK_STUDENTS, 'MOCK_STUDENTS')]),
+    mockStudents: unique([DEMO_STUDENT, URIM_STUDENT, ...addressList(env.MOCK_STUDENTS, 'MOCK_STUDENTS')]),
     mockProfessors: unique([DEMO_PROFESSOR, ...addressList(env.MOCK_PROFESSORS, 'MOCK_PROFESSORS')]),
     jwt: Object.freeze({
       secret: jwtSecret,

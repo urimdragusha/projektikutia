@@ -1,7 +1,7 @@
 import dotenv from 'dotenv';
 import { loadConfig } from './config/index.js';
 import { createBlockchain } from './services/blockchain.js';
-import { createApp, createDeps } from './app.js';
+import { createApp, createDeps, registerSeedGrades } from './app.js';
 
 dotenv.config({ quiet: true });
 
@@ -56,6 +56,17 @@ if (deps.registry.mode === 'live') {
 } else {
   console.log(`ℹ Compellio Registry: modaliteti ${deps.registry.mode.toUpperCase()}${deps.registry.mode === 'mock' ? ' (i simuluar; për Registry-n e vërtetë: cd registry; docker compose up -d dhe COMPELLIO_URL=http://localhost:8080 te .env)' : ''}`);
 }
+// Notat e profesorëve të lëndëve të tjera → TAR në Compellio (riprovon nëse Registry ende nuk është gati).
+async function registerSeeds(attempt = 1) {
+  try {
+    const n = await registerSeedGrades(deps);
+    if (n) console.log(`✔ Compellio Registry: ${n} nota fillestare (profesorët e lëndëve) u regjistruan si TAR`);
+  } catch (err) {
+    console.warn(`⚠ Notat fillestare nuk u regjistruan ende në Compellio: ${err.message}`);
+    if (attempt < 20) setTimeout(() => registerSeeds(attempt + 1), 15_000).unref();
+  }
+}
+await registerSeeds();
 deps.nonceStore.start();
 const app = createApp(deps);
 

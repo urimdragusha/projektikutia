@@ -50,6 +50,22 @@ export function createDeps(config, blockchain, overrides = {}) {
   return deps;
 }
 
+/**
+ * Notat fillestare të profesorëve të lëndëve të tjera regjistrohen si TAR në Compellio, njësoj si notat nga portali.
+ * Një nga një (DCAP.Web nuk mbështet regjistrime paralele). Kthen numrin e TAR-eve të reja; dështimi nuk e ndal serverin.
+ */
+export async function registerSeedGrades(deps) {
+  if (!deps.registry.enabled) return 0;
+  const domain = gradeDomain(deps.config);
+  let n = 0;
+  for (const g of deps.sems.unregisteredSeedGrades({ live: deps.registry.mode === 'live' })) {
+    const ref = await deps.registry.recordGrade({ ...g, domain });
+    deps.sems.attachRegistry(g.digest, ref);
+    n++;
+  }
+  return n;
+}
+
 export function createApp(deps) {
   const { config } = deps;
   const app = express();

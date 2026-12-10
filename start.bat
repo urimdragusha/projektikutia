@@ -46,10 +46,21 @@ where docker >nul 2>nul
 if errorlevel 1 (
   echo [i] Docker nuk u gjet: Compellio Registry punon ne modalitetin MOCK. Instalo Docker Desktop per Registry-n e vertete.
 ) else (
+  rem Docker Desktop mund te jete i mbyllur, p.sh. pas rinisjes: nise dhe prit motorin deri ne 2 minuta.
+  docker info >nul 2>nul
+  if errorlevel 1 (
+    echo [..] Docker Desktop nuk po punon - po niset dhe po pritet "Engine running" ^(deri ne 2 minuta^)...
+    if exist "%ProgramFiles%\Docker\Docker\Docker Desktop.exe" start "" "%ProgramFiles%\Docker\Docker\Docker Desktop.exe"
+    if exist "%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe" start "" "%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe"
+    powershell -NoProfile -Command "$t=0; while($t -lt 120){ docker info *> $null; if($LASTEXITCODE -eq 0){ exit 0 }; Start-Sleep 2; $t+=2 }; exit 1"
+  )
   echo [..] Po niset Compellio Registry API ^(http://localhost:8080^) me Docker...
   docker compose -f "%~dp0registry\docker-compose.yml" up -d
   if errorlevel 1 (
-    echo [!] Registry nuk u nis. A eshte i hapur Docker Desktop? Vazhdon ne modalitetin MOCK.
+    echo.
+    echo [!!!] KUJDES: Compellio Registry NUK u nis. Notat do te dalin "(mock)".
+    echo       Hap Docker Desktop, prit "Engine running", ekzekuto stop.bat dhe pastaj perseri start.bat.
+    echo.
   ) else (
     set "COMPELLIO_URL=http://localhost:8080"
   )

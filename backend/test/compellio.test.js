@@ -8,8 +8,10 @@ import { MockChainAuth } from '../src/services/blockchain.js';
 import { AuditLog } from '../src/services/auditLog.js';
 import { CompellioHttpClient, GradeRegistry, MockCompellioClient, RECORD_TYPE, TarChainReader } from '../src/services/compellioRegistry.js';
 import { canonicalize, payloadChecksums, tarChecksum } from '../src/services/jcs.js';
-import { createApp, createDeps } from '../src/app.js';
-import { DEMO_STUDENT } from '../src/demoWallets.js';
+import { createApp, createDeps, registerSeedGrades } from '../src/app.js';
+import { DEMO_STUDENT, URIM_STUDENT } from '../src/demoWallets.js';
+import { SemsStore } from '../src/services/semsStore.js';
+import { EncryptedFile } from '../src/services/encryptedStorage.js';
 
 /**
  * Server i rremë që sillet si Compellio Gateway Registry API (sipas specifikimit OpenAPI):
@@ -136,6 +138,15 @@ describe('Compellio Registry API — klienti HTTP', () => {
     }
   });
 
+  test('notë e regjistruar më parë në Registry-n e simuluar (mock) → në Registry-n e vërtetë krijohet TAR i ri, jo PUT mbi TAR që s\'ekziston', async () => {
+    const registry = new GradeRegistry(new CompellioHttpClient({ url: srv.url, ...CREDS }));
+    const record = { digest: ethers.id('pas-mock'), previous: ethers.id('para'), signer: ethers.Wallet.createRandom().address, timestamp: 1790000000, domain: { name: 'SEMS ChainAuth', version: '1', chainId: 11155111, verifyingContract: ethers.ZeroAddress } };
+    const ref = await registry.recordGrade(record, { tarId: 'urn:tar:mock:0001', receipt: randomUUID(), version: 1, mock: true });
+    assert.equal(ref.mock, false);
+    assert.equal(ref.version, 1, 'TAR i ri në Registry-n e vërtetë');
+    assert.notEqual(ref.tarId, 'urn:tar:mock:0001');
+  });
+
   test('kredenciale të gabuara → gabim i qartë, jo sukses', async () => {
     const client = new CompellioHttpClient({ url: srv.url, email: CREDS.email, password: 'gabim' });
     await assert.rejects(client.create({ a: 1 }), /Hyrja në Compellio dështoi/);
@@ -240,6 +251,31 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
     assert.equal(old.json.registry.status, 'REGISTERED');
     assert.equal(old.json.registry.superseded, true, 'Registry tregon që ekziston version më i ri');
     assert.equal(old.json.superseded, true);
+  });
+
+  test('Urim Dragusha (MetaMask personal): notat e profesorëve të KR dhe RR janë TAR dhe verifikohen publikisht', async () => {
+    assert.ok(config.mockStudents.includes(URIM_STUDENT), 'portofoli i Urimit është student në mock');
+
+    const n = await registerSeedGrades(deps);
+    assert.ok(n >= 10, 'të gjitha notat fillestare regjistrohen si TAR');
+    assert.equal(deps.sems.unregisteredSeedGrades().length, 0);
+    assert.equal(await registerSeedGrades(deps), 0, 'nuk regjistrohen dy herë');
+
+    // Çelësi privat i Urimit është vetëm në MetaMask-un e tij: pamja merret drejtpërdrejt nga dosja e portofolit.
+    const me = { json: deps.sems.studentView(URIM_STUDENT) };
+    assert.equal(me.json.student.name, 'Urim Dragusha');
+    for (const code of ['KR', 'RR']) {
+      const c = me.json.courses.find((x) => x.code === code);
+      assert.equal(c.credential.student, URIM_STUDENT, 'nota i përket adresës së MetaMask-ut');
+      assert.ok(c.grade.proof.registry.tarId, `${code}: TAR në Compellio`);
+      assert.equal(c.grade.proof.registry.version, 1);
+      const v = await call('/api/verify', { method: 'POST', body: c.credential });
+      assert.equal(v.json.status, 'VERIFIED');
+      assert.equal(v.json.registry.status, 'REGISTERED');
+      assert.equal(v.json.registry.integrity.onChain, 'MATCH');
+    }
+    // BC nuk ka notë: Urimi e paraqet provimin vetë në demo.
+    assert.equal(me.json.courses.find((x) => x.code === 'BC').grade.value, null);
   });
 
   test('nota e manipuluar nuk përputhet me TAR-in; TAR i panjohur → NOT_FOUND', async () => {
@@ -385,12 +421,40 @@ describe('Compellio Registry — modaliteti mock', () => {
     }
   });
 
+  test('skedar DAR i vjetër pa Urim Dragushën: studenti shtohet me notat e nënshkruara, pa prekur të tjerët', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'sems-mig-'));
+    try {
+      const storage = new EncryptedFile({ path: join(dir, 'sems.dar'), key: 'cd'.repeat(32) });
+      const domain = { name: 'SEMS ChainAuth', version: '1', chainId: 11155111, verifyingContract: ethers.ZeroAddress };
+      const old = new SemsStore({ storage, domain }).snapshot();
+      old.students = old.students.filter((s) => s.wallet !== URIM_STUDENT);
+      old.students[0].name = 'Ndryshuar më parë';
+      storage.save(old);
+
+      const store = new SemsStore({ storage, domain });
+      assert.equal(store.students[0].name, 'Ndryshuar më parë');
+      const view = store.studentView(URIM_STUDENT);
+      assert.equal(view.student.name, 'Urim Dragusha');
+      assert.equal(view.courses.find((c) => c.code === 'KR').grade.value, 10);
+      assert.ok(view.courses.find((c) => c.code === 'KR').grade.proof.signature);
+      assert.ok(view.summary.attendancePct > 0);
+      assert.equal(new SemsStore({ storage, domain }).students.length, store.students.length, 'shtohet vetëm një herë');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('konfigurimi: bosh → mock; COMPELLIO_URL (Registry lokal) → live pa fjalëkalim; Gateway → live me kredenciale', () => {
     const base = { MOCK_CHAIN: 'true', JWT_SECRET: 'x'.repeat(40) };
     assert.equal(loadConfig(base).compellio.mode, 'mock');
     const local = loadConfig({ ...base, COMPELLIO_URL: 'http://localhost:8080' }).compellio;
     assert.equal(local.mode, 'live');
     assert.equal(local.email, '');
+    // .env nga .env.example ka "COMPELLIO_CHAIN_RPC=" bosh: duhet të bjerë te zinxhiri lokal, që checksum-i on-chain të kontrollohet.
+    assert.equal(loadConfig({ ...base, COMPELLIO_URL: 'http://localhost:8080', COMPELLIO_CHAIN_RPC: '' }).compellio.chainRpc, 'http://localhost:8545');
     const gw = loadConfig({ ...base, COMPELLIO_EMAIL: 'a@b.c', COMPELLIO_PASSWORD: 'p' }).compellio;
     assert.equal(gw.mode, 'live');
     assert.equal(gw.url, 'https://registry.api.gateway.compellio.com');

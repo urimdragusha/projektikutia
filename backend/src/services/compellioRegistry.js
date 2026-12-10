@@ -335,6 +335,8 @@ export class GradeRegistry {
     if (!this.enabled) return null;
     try {
       const data = gradeRecordPayload(record);
+      // Një notë e regjistruar më parë në Registry-n e simuluar nuk ekziston në Registry-n e vërtetë: TAR i ri (POST).
+      if (previousRef?.mock && this.mode !== 'mock') previousRef = null;
       let tarId = previousRef?.tarId ?? null;
       if (!tarId && previousRef?.receipt) tarId = (await this.client.getByReceipt(previousRef.receipt))?.tarId ?? null;
       const tar = tarId ? await this.client.update(tarId, data) : await this.client.create(data);

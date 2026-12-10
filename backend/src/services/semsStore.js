@@ -1,6 +1,6 @@
 import { ethers } from 'ethers';
 import { badRequest, notFound, HttpError } from '../utils/errors.js';
-import { DEMO_STUDENT } from '../demoWallets.js';
+import { DEMO_STUDENT, URIM_STUDENT } from '../demoWallets.js';
 import { ZERO_HASH, buildGradeMessage, gradeDigest, seedProfessor, studentAddressFor } from './gradeProof.js';
 
 // Të dhëna fiktive.
@@ -25,6 +25,8 @@ const SEED = [
   ['Gentiana Shala', null, { BC: 7, KR: 9, RR: 8 }, []],
   ['Jehona Kastrati', null, { BC: 6, RR: 6 }, ['KR']],
   ['Lirije Zeka', null, { KR: 8, RR: 9 }, []],
+  // Notat KR dhe RR i kanë vendosur profesorët e atyre lëndëve; BC e paraqet vetë në demo.
+  ['Urim Dragusha', URIM_STUDENT, { KR: 10, RR: 9 }, []],
 ];
 
 const LECTURES_HELD = { BC: 9, KR: 10, RR: 10 };
@@ -54,10 +56,28 @@ export class SemsStore {
     this.lectures = {}; // kodi i lëndës => [{ n, date, present: Set<studentId> }]
 
     const saved = storage?.load() ?? null;
-    if (saved) this.#restore(saved);
-    else this.#seed();
+    let added = false;
+    if (saved) {
+      this.#restore(saved);
+      added = this.#addMissingSeedWallets();
+    } else this.#seed();
     this.ready = true;
-    if (!saved) this.#changed();
+    if (!saved || added) this.#changed();
+  }
+
+  /** Skedar DAR më i vjetër: shton studentët me portofol nga SEED që mungojnë (p.sh. Urim Dragusha). */
+  #addMissingSeedWallets() {
+    const missing = SEED.filter(([, wallet]) => wallet && !this.students.some((s) => s.wallet === ethers.getAddress(wallet)));
+    for (const [name, wallet, grades, registered] of missing) {
+      const s = this.#add(name, wallet, grades, registered);
+      if (this.domain) this.#signSeeds([s]);
+      for (const c of COURSES) {
+        for (const l of this.lectures[c.code] ?? []) {
+          if (l.locked && (s.id * 5 + l.n * 3 + c.code.charCodeAt(0)) % 11 < 9) l.present.add(s.id);
+        }
+      }
+    }
+    return missing.length > 0;
   }
 
   #seed() {
@@ -74,8 +94,8 @@ export class SemsStore {
   }
 
   /** Çdo notë ekzistuese e nënshkruan profesori i lëndës përkatëse (EIP-712), si çdo notë e re. */
-  #signSeeds() {
-    for (const s of this.students) {
+  #signSeeds(students = this.students) {
+    for (const s of students) {
       for (const c of COURSES) {
         const g = s.grades[c.code];
         if (g.value == null) continue;
@@ -156,6 +176,21 @@ export class SemsStore {
     return this.#versions()
       .filter((v) => v.proof?.registry?.mock)
       .map((v) => ({ ref: v.proof.registry, digest: v.proof.digest, previous: v.proof.previous ?? ZERO_HASH, signer: v.by, timestamp: v.proof.timestamp }));
+  }
+
+  /** Notat fillestare (nga profesorët e lëndëve të tjera) që ende nuk janë regjistruar si TAR në Compellio. */
+  unregisteredSeedGrades({ live = false } = {}) {
+    return this.#versions()
+      .filter((v) => v.proof?.seed && (!v.proof.registry || (live && v.proof.registry.mock)))
+      .map((v) => ({ digest: v.proof.digest, previous: v.proof.previous ?? ZERO_HASH, signer: v.by, timestamp: v.proof.timestamp }));
+  }
+
+  /** Ruan referencën e TAR-it (tarId, receipt, version) te nota me këtë hash. */
+  attachRegistry(digest, ref) {
+    const v = this.#versions().find((x) => x.proof?.digest === digest);
+    if (!v || !ref) return;
+    v.proof.registry = ref;
+    this.#changed();
   }
 
   /** Referenca e TAR-it në Compellio për një hash note (nëse është regjistruar). */
