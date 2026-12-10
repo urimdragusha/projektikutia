@@ -228,17 +228,42 @@ të dhënat personale jashtë zinxhirit dhe të enkriptuara, prova kriptografike
 **Kill-Switch:** me profesorin të kyçur, thirr `setRole(adresaEProfesorit, 0)` në Remix. Pas konfirmimit të bllokut,
 kërkesa e radhës (≤5 s) merr `403` dhe faqja kthehet te hyrja me *"Sesioni u ndërpre: qasja juaj u hoq në blockchain."*
 
-## Nisja manuale
+## Nisja manuale (macOS / Linux / Windows pa `start.bat`)
 
-```powershell
-cd backend; npm install; node ..\scripts\setup-env.mjs; npm start
+Kërkohen **Node.js LTS** dhe **Docker Desktop** (i hapur, "Engine running"). Portat 4000, 5173, 8080, 8545 dhe 5100 duhet të jenë të lira.
+
+**1. Compellio Registry (Docker)** — herën e parë shkarkon imazhet (disa minuta):
+
+```bash
+docker compose -f registry/docker-compose.yml up -d
+```
+
+**2. Backend-i me Registry-n e vërtetë** (terminali i parë):
+
+```bash
+cd backend && npm install && node ../scripts/setup-env.mjs
+COMPELLIO_URL=http://localhost:8080 npm start          # macOS / Linux
 ```
 
 ```powershell
-cd frontend; npm install; npm run dev
+cd backend; npm install; node ..\scripts\setup-env.mjs
+$env:COMPELLIO_URL="http://localhost:8080"; npm start   # Windows PowerShell
+```
+
+Në dritaren e backend-it duhet të shfaqet `Compellio Registry (LIVE): lidhja funksionon`.
+Pa `COMPELLIO_URL` Registry punon i simuluar dhe notat dalin **"(mock)"**. Mund ta vendosësh edhe përgjithmonë te `backend/.env`.
+
+**3. Frontend-i** (terminali i dytë):
+
+```bash
+cd frontend && npm install && npm run dev
 ```
 
 Hap **http://localhost:5173** (saktësisht `localhost` — domain-i duhet të përputhet me `FRONTEND_URL`).
+
+Ndalja: `Ctrl+C` në të dy terminalet dhe `docker compose -f registry/docker-compose.yml stop`.
+Për të nisur nga e para (zinxhir i ri + të dhëna të reja): `docker compose -f registry/docker-compose.yml down -v` **dhe** fshi `backend/data/`,
+përndryshe notat e vjetra i referohen TAR-eve që nuk ekzistojnë më.
 
 ## Testet
 

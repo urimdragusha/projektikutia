@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { formatDateTime, shortAddress } from '../lib/format.js';
 import { ProofBadge, ShareDialog } from './Credential.jsx';
-import GradeChart from './GradeChart.jsx';
+import GradePie from './GradePie.jsx';
 import { Table } from './ui.jsx';
 
 /** Transkripta e notave: tabela me nënshkruesin e çdo note, grafiku dhe historia e ndryshimeve me arsye. */
@@ -68,17 +68,12 @@ export default function Transcript({ student, summary, courses }) {
         </tbody>
       </Table>
 
-      <section className="card mt-8 p-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-xl">Grafiku i notave</h2>
-          <p className="text-sm text-muted">
-            {graded.length} nga {courses.length} lëndë të notuara · mesatarja {summary.average ?? '—'}
-          </p>
-        </div>
-        <div className="mt-3">
-          <GradeChart courses={courses} average={summary.average} />
-        </div>
-      </section>
+      <div className="mt-8">
+        <GradePie courses={courses} />
+        <p className="mt-2 text-sm text-muted">
+          {graded.length} nga {courses.length} lëndë të notuara · mesatarja {summary.average ?? '—'}
+        </p>
+      </div>
 
       <section className="mt-8">
         <h2 className="text-xl">Historia e ndryshimeve</h2>

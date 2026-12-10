@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatDateTime, shortAddress } from '../lib/format.js';
 import { ProofBadge, ShareDialog } from './Credential.jsx';
+import SemesterCard from './SemesterCard.jsx';
 import Transcript from './Transcript.jsx';
 import { AttendanceBar, Chip, Stat, Table, Tabs } from './ui.jsx';
 
@@ -27,6 +28,8 @@ export default function StudentView({ data, act }) {
         <Stat label="Provime të kaluara" value={`${summary.passed} / ${summary.total}`} />
         <Stat label="Vijueshmëria" value={summary.attendancePct != null ? `${summary.attendancePct}%` : '—'} hint="minimumi 75%" />
       </div>
+
+      <SemesterCard semesters={data.semesters} />
 
       <div className="mt-10">
         <Tabs tabs={TABS} active={tab} onChange={setTab} />

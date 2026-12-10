@@ -40,6 +40,34 @@ function lectureDate(i) {
 }
 
 /** Gjendja e SEMS në memorie: studentët, notat, vijueshmëria dhe paraqitja e provimeve. */
+// Regjistrimet në semestra (Baçelor, 2 semestra në vit). Viti i regjistrimit merret nga indeksi (p.sh. 2024-0163).
+const SEMESTER_NAMES = ['parë', 'dytë', 'tretë', 'katërt', 'pestë', 'gjashtë'];
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+const CURRENT_YEAR = 2026; // viti akademik 2026/27, semestri dimëror
+const REGISTRATION_DAYS = { winter: ['09-04', '09-16', '09-21'], summer: ['02-10', '02-16'] };
+
+export function semestersFor(index) {
+  const start = Number(String(index).slice(0, 4)) || CURRENT_YEAR;
+  const count = Math.min(6, Math.max(1, (CURRENT_YEAR - start) * 2 + 1));
+  const all = [];
+  for (let n = 1; n <= count; n++) {
+    const yearOffset = Math.floor((n - 1) / 2);
+    const winter = n % 2 === 1;
+    const acad = start + yearOffset;
+    const calYear = winter ? acad : acad + 1;
+    const days = winter ? REGISTRATION_DAYS.winter : REGISTRATION_DAYS.summer;
+    const day = days[Math.min(yearOffset, days.length - 1)];
+    all.push({
+      number: n,
+      label: `Semestri i ${SEMESTER_NAMES[n - 1]} (${ROMAN[n - 1]})-Baçelor`,
+      year: `${acad}/${acad + 1}`,
+      registeredAt: `${calYear}-${day}`,
+    });
+  }
+  const current = all.at(-1);
+  return { current, history: all.slice(0, -1).reverse() };
+}
+
 export class SemsStore {
   /**
    * storage (opsional) = EncryptedFile: nëse ekziston, gjendja ngarkohet prej tij dhe ruhet pas çdo ndryshimi.
@@ -266,6 +294,7 @@ export class SemsStore {
     const held = courses.reduce((a, c) => a + c.attendance.held, 0);
     return {
       student: { index: s.index, name: s.name },
+      semesters: semestersFor(s.index),
       examPeriod: EXAM_PERIOD,
       courses,
       summary: {
