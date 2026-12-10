@@ -52,6 +52,28 @@ dil → hyr si student → nota shfaqet me adresën e profesorit dhe shenjat *An
 Për të hyrë me **MetaMask-un tënd**, shto adresën te `backend\.env` (`MOCK_STUDENTS=` ose `MOCK_PROFESSORS=`) dhe
 rinis me `stop.bat` / `start.bat`. Një student i ri merr automatikisht një dosje bosh.
 
+## 🧑‍⚖️ Për jurinë — hyrja me MetaMask si student
+
+Përveç butonave demo, hyrja mund të provohet me një portofol të vërtetë në **MetaMask**. Për këtë kemi krijuar
+një portofol **vetëm për jurinë** (pa asnjë mjet financiar, përdoret vetëm për testim):
+
+| | |
+|---|---|
+| Studenti | **Urim Dragusha** (indeksi 2024-0163) |
+| Adresa | `0xa9D536a9AbdE1dd387150dC47Be54c59075eAa0E` |
+| Çelësi privat | dërgohet te formulari i dorëzimit (nuk ruhet në repo) |
+
+1. Nis projektin me `start.bat`, me **Docker Desktop** të hapur, që notat të regjistrohen në Compellio Registry-n e vërtetë.
+2. Në MetaMask: **Add account or hardware wallet → Import account → Private key** dhe ngjit çelësin privat.
+3. Zgjidh rrjetin **Sepolia** në MetaMask. Kërkohet vetëm për hyrjen; nuk paguhet gas.
+4. Hap **http://localhost:5173** → **Hyr me MetaMask** → nënshkruaj mesazhin (SIWE, pa fjalëkalim, pa transaksion).
+5. Hyn si **Urim Dragusha**: notat **KR 10** dhe **RR 9** janë vendosur dhe nënshkruar nga profesorët e atyre lëndëve dhe
+   shfaqen si **Compellio TAR v1**. *Teknologjitë Blockchain* mund ta paraqesësh te *Provimet*, pastaj ta notosh me butonin
+   **Demo si profesor** dhe ta verifikosh me **Ndaj / QR**.
+
+Adresa është e regjistruar si student në konfigurimin demo (`backend/src/demoWallets.js`), prandaj nuk kërkohet asnjë
+ndryshim te `.env`.
+
 ---
 
 ## Si funksionon hyrja
