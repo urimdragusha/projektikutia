@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatDateTime, shortAddress } from '../lib/format.js';
+import { formatDate, formatDateTime, shortAddress } from '../lib/format.js';
 import { ProofBadge, ShareDialog } from './Credential.jsx';
 import SemesterCard from './SemesterCard.jsx';
 import Transcript from './Transcript.jsx';
@@ -35,10 +35,10 @@ export default function StudentView({ data, act }) {
         <Tabs tabs={TABS} active={tab} onChange={setTab} />
       </div>
       <div className="mt-6">
-        {tab === 'grades' && <Grades courses={courses} />}
+        {tab === 'grades' && <Grades courses={courses} act={act} />}
         {tab === 'transcript' && <Transcript student={student} summary={summary} courses={courses} />}
         {tab === 'attendance' && <Attendance courses={courses} />}
-        {tab === 'exams' && <Exams courses={courses} period={data.examPeriod} act={act} />}
+        {tab === 'exams' && <Exams courses={courses} period={data.examPeriod} window={data.examWindow} act={act} />}
       </div>
     </>
   );
@@ -53,9 +53,24 @@ function CourseCell({ c }) {
   );
 }
 
-function Grades({ courses }) {
+const APPEAL_CHIP = {
+  OPEN: ['warn', 'Ankesë në shqyrtim'],
+  ACCEPTED: ['info', 'Ankesa u pranua'],
+  REJECTED: ['bad', 'Ankesa u refuzua'],
+  RESOLVED: ['ok', 'Ankesa u zgjidh'],
+};
+
+export function AppealChip({ appeal }) {
+  if (!appeal) return null;
+  const [tone, label] = APPEAL_CHIP[appeal.status] ?? ['muted', appeal.status];
+  return <Chip tone={tone}>{appeal.status === 'RESOLVED' && appeal.resolvedGrade != null ? `${label} · nota ${appeal.resolvedGrade}` : label}</Chip>;
+}
+
+function Grades({ courses, act }) {
   const [sharing, setSharing] = useState(null);
+  const [appealing, setAppealing] = useState(null);
   const current = courses.find((c) => c.code === sharing);
+  const appealCourse = courses.find((c) => c.code === appealing);
   return (
     <>
     <Table>
@@ -92,14 +107,67 @@ function Grades({ courses }) {
                     Ndaj / QR
                   </button>
                 )}
+                <AppealChip appeal={c.appeal} />
+                {c.canAppeal && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    title={`Afati i ankesës: deri më ${formatDateTime(c.appealDeadline)}`}
+                    onClick={() => setAppealing(c.code)}
+                  >
+                    Ankohu
+                  </button>
+                )}
               </div>
+              {c.appeal?.response && <p className="mt-1 max-w-xs text-xs text-muted">Përgjigja e profesorit: {c.appeal.response}</p>}
             </td>
           </tr>
         ))}
       </tbody>
     </Table>
     {current?.credential && <ShareDialog course={current} onClose={() => setSharing(null)} />}
+    {appealCourse && <AppealForm course={appealCourse} act={act} onClose={() => setAppealing(null)} />}
     </>
+  );
+}
+
+/** Ankesa për notën: shkon te profesori i lëndës dhe ruhet përgjithmonë (nuk mund të fshihet). */
+function AppealForm({ course, act, onClose }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ok = text.trim().length >= 10;
+
+  async function send() {
+    setBusy(true);
+    const res = await act('/sems/appeal', { course: course.code, text: text.trim() });
+    setBusy(false);
+    if (res) onClose();
+  }
+
+  return (
+    <div className="card mt-4 p-4">
+      <p className="font-medium">
+        Ankesë për notën {course.grade.value} · {course.name}
+      </p>
+      <p className="mt-1 text-sm text-muted">
+        Afati i ankesës: deri më {formatDateTime(course.appealDeadline)}. Ankesa i dërgohet profesorit të lëndës dhe nuk mund të fshihet.
+      </p>
+      <textarea
+        className="select mt-3 min-h-24 w-full"
+        value={text}
+        maxLength={500}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="P.sh. Pyetja 3 nuk është vlerësuar sipas zgjidhjes së dorëzuar… (min. 10 karaktere)"
+        aria-label="Arsyeja e ankesës"
+      />
+      <div className="mt-3 flex gap-2">
+        <button className="btn btn-primary btn-sm" disabled={!ok || busy} onClick={send}>
+          {busy ? 'Duke dërguar…' : 'Dërgo ankesën'}
+        </button>
+        <button className="btn btn-secondary btn-sm" onClick={onClose}>
+          Anulo
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -130,7 +198,8 @@ function Attendance({ courses }) {
   );
 }
 
-function Exams({ courses, period, act }) {
+function Exams({ courses, period, window: w, act }) {
+  const open = !w || w.phase === 'registration';
   const [busy, setBusy] = useState(null);
 
   async function toggle(c) {
@@ -141,7 +210,17 @@ function Exams({ courses, period, act }) {
 
   return (
     <>
-      <p className="mb-4 text-sm text-muted">{period} · paraqitja është e hapur</p>
+      <p className="mb-4 text-sm text-muted">
+        {period} ·{' '}
+        {open ? (
+          <>paraqitja është e hapur{w && ` deri më ${formatDate(w.registrationCloses)}`}</>
+        ) : (
+          <>
+            paraqitja u mbyll më {formatDate(w.registrationCloses)}
+            {w.phase === 'grading' ? ` · notat vendosen deri më ${formatDate(w.gradingCloses)}` : ' · afati është mbyllur'}
+          </>
+        )}
+      </p>
       <Table>
         <thead>
           <tr>
@@ -164,7 +243,7 @@ function Exams({ courses, period, act }) {
                   {graded ? <Chip tone="ok">Notuar · {c.grade.value}</Chip> : c.registered ? <Chip tone="info">Paraqitur</Chip> : <Chip>Pa paraqitur</Chip>}
                 </td>
                 <td className="text-right">
-                  {!graded && (
+                  {!graded && open && (
                     <button
                       className={`btn btn-sm ${c.registered ? 'btn-secondary' : 'btn-primary'}`}
                       disabled={busy === c.code}

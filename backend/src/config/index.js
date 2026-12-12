@@ -98,7 +98,20 @@ export function loadConfig(env = process.env) {
     throw new Error(`COMPELLIO_URL i pavlefshëm: "${compellioUrl}"`);
   }
 
+  // Afati i provimeve (opsional): bosh = datat e parazgjedhura në semsStore.js.
+  const examDate = (name) => {
+    const v = (env[name] || '').trim();
+    if (v && !Number.isFinite(Date.parse(v))) throw new Error(`${name} duhet të jetë datë, p.sh. 2027-01-15T23:59`);
+    return v || null;
+  };
+  const examWindow = Object.freeze({
+    registrationCloses: examDate('EXAM_REGISTRATION_CLOSES'),
+    gradingCloses: examDate('EXAM_GRADING_CLOSES'),
+    appealDays: int(env.APPEAL_DAYS, 3),
+  });
+
   return Object.freeze({
+    examWindow,
     compellio: Object.freeze({
       mode: compellioMode,
       url: compellioUrl,

@@ -26,6 +26,7 @@ export function createDeps(config, blockchain, overrides = {}) {
       storage: config.dataEncryptionKey ? new EncryptedFile({ path: config.dataFile, key: config.dataEncryptionKey }) : null,
       domain: gradeDomain(config),
       shareSeeds: config.mockChain,
+      examWindow: config.examWindow,
     }),
     revocations: new SessionRevocations(),
     ...overrides,

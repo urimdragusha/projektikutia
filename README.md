@@ -132,6 +132,28 @@ Profesori                     Backend                                 ChainAuth 
 
 ---
 
+## Afati i provimeve dhe ankesat
+
+Afati nuk është vetëm emër: ka data reale dhe serveri i zbaton (jo vetëm UI-ja).
+
+| Faza | Kur | Çfarë lejohet |
+|---|---|---|
+| **Paraqitja** | deri më `EXAM_REGISTRATION_CLOSES` (parazgjedhja 15.01.2027) | studenti paraqet/anulon provimet; profesori notat |
+| **Notimi** | deri më `EXAM_GRADING_CLOSES` (parazgjedhja 10.02.2027) | paraqitja mbyllet (`409 REGISTRATION_CLOSED`); profesori vendos/ndryshon notat me arsye |
+| **E mbyllur** | pas mbylljes së notimit | asnjë notë e re as ndryshim (`409 EXAM_PERIOD_CLOSED`) — **përveç përmes një ankese të pranuar** |
+
+**Ankesa:** studenti ankohet për notën brenda `APPEAL_DAYS` ditëve (parazgjedhja 3) nga vendosja e saj (*Notat → Ankohu*).
+Profesori e sheh te tabela e notave dhe e **pranon** ose e **refuzon**, gjithmonë me përgjigje. Ankesa e pranuar lejon
+një ndryshim të notës (edhe pas mbylljes së afatit), i cili nënshkruhet dhe ankorohet si çdo version tjetër, me arsye
+*"Ankesa #N u pranua"*; pastaj ankesa shënohet *e zgjidhur*. Një notë ka vetëm një ankesë; ankesat nuk fshihen,
+ruhen në DAR (të enkriptuara) dhe çdo hap shkon në auditLog (`APPEAL_FILED`, `APPEAL_ACCEPTED`, `APPEAL_REJECTED`).
+
+**Demo e afatit të mbyllur:** te `backend\.env` vendos `EXAM_REGISTRATION_CLOSES=2026-12-01T23:59` dhe
+`EXAM_GRADING_CLOSES=2026-12-10T23:59`, rinis me `stop.bat` / `start.bat` → profesori nuk mund ta ndryshojë notën
+derisa studenti të ankohet dhe ankesa të pranohet.
+
+---
+
 ## Compellio Registry API — çdo notë është TAR
 
 SEMS përdor **[Compellio Registry API](https://docs.compellio.com/registry/api/reference)** si regjistër të pandryshueshëm të notave
@@ -281,7 +303,7 @@ Ky test regjistron një notë si TAR real, e ndryshon (v2), verifikon checksum-i
 U kalua me `ghcr.io/compellio/dcap-web` më 9.12.2026. Gjetjet nga Registry-i real: checksum = SHA-256 e tekstit që kthen
 `/api/v1/TAR/version/canonicalized/{tarId}:{v}`, dhe kontrata i numëron versionet nga 0 (`getChecksum(version - 1)`).
 
-39 teste. Verifikimi sipas udhëzuesit (4): JCS (RFC 8785), leximi i checksum-it nga kontrata e TAR-it me `eth_call`, TAR i ndryshuar jashtë zinxhirit → `MISMATCH`.
+48 teste. Afati dhe ankesat (9): fazat e afatit me orë të simuluar, paraqitje pas mbylljes, notë pas mbylljes pa ankesë, rrjedha e plotë e ankesës së pranuar, afati i ankesës, ankesë e dyfishtë, lëndë e huaj, ruajtja në DAR, konfigurim i pavlefshëm. Verifikimi sipas udhëzuesit (4): JCS (RFC 8785), leximi i checksum-it nga kontrata e TAR-it me `eth_call`, TAR i ndryshuar jashtë zinxhirit → `MISMATCH`.
 Compellio (9): Registry lokal pa autentifikim dhe pa regjistrime paralele, klienti HTTP kundrejt një serveri që imiton Registry API-n (Token, `x-session-key`, rihyrje pas `401`, POST/PUT/GET TAR),
 nota → TAR dhe ndryshimi → version 2, notë e manipuluar → `MISMATCH`, Registry jashtë funksionit (`502` në shkrim, `UNAVAILABLE` në verifikim),
 rindërtimi i mock-ut pas rinisjes (DAR) dhe zgjedhja e modalitetit nga konfigurimi.
@@ -305,7 +327,9 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe n
 | POST | `/api/sems/lecture` | Profesor: shton një orë të re |
 | POST | `/api/sems/attendance/lock` | Profesor: `{ lecture }` → kyç orën (e pakthyeshme) |
 | POST | `/api/sems/attendance` | Profesor: `{ lecture, studentId, present }` |
-| POST | `/api/sems/exam-registration` | Student: `{ course, register }` |
+| POST | `/api/sems/exam-registration` | Student: `{ course, register }` (vetëm gjatë fazës së paraqitjes) |
+| POST | `/api/sems/appeal` | Student: `{ course, text }` → ankesë për notën (brenda `APPEAL_DAYS`) |
+| POST | `/api/sems/appeal/respond` | Profesor: `{ appealId, accept, response }` → pranon/refuzon ankesën |
 
 ## Kufizime të PoC-së
 

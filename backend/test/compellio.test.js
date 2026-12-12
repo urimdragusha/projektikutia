@@ -159,6 +159,9 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
     MOCK_CHAIN: 'true',
     FRONTEND_URL: 'http://localhost:5173',
     JWT_SECRET: 'test-secret-'.padEnd(64, 'x'),
+    // Afat i hapur gjatë testeve, pavarësisht datës së sotme (afati testohet te exam-window.test.js).
+    EXAM_REGISTRATION_CLOSES: '2099-01-01T00:00:00Z',
+    EXAM_GRADING_CLOSES: '2099-02-01T00:00:00Z',
     AUTH_RATE_LIMIT: '1000',
     API_RATE_LIMIT: '1000',
   });

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatDate, formatDateTime, shortAddress } from '../lib/format.js';
+import { AppealChip } from './StudentView.jsx';
 import { DEMO_WALLETS } from '../lib/demoWallets.js';
 import { ensureSepolia, signTypedData, signTypedDataWithDemoWallet, walletErrorMessage } from '../lib/wallet.js';
 import { ProofBadge } from './Credential.jsx';
@@ -25,6 +26,12 @@ export default function ProfessorView({ data, me, via, act }) {
       <p className="mt-1 text-muted">
         {data.examPeriod} · provimi më {formatDateTime(data.exam.date)}, {data.exam.room}
       </p>
+      {data.examWindow && <PeriodLine w={data.examWindow} />}
+      {data.openAppeals > 0 && (
+        <p className="mt-4 rounded-md border border-warn/30 bg-warn-soft px-4 py-2.5 text-sm text-warn">
+          {data.openAppeals === 1 ? '1 ankesë studenti pret' : `${data.openAppeals} ankesa studentësh presin`} përgjigjen tënde (te tabela e notave).
+        </p>
+      )}
 
       <div className="mt-8 grid gap-3 sm:grid-cols-3">
         <Stat label="Studentë" value={data.students.length} />
@@ -39,6 +46,22 @@ export default function ProfessorView({ data, me, via, act }) {
         {tab === 'grades' ? <Grades data={data} me={me} via={via} act={act} /> : <Attendance data={data} act={act} />}
       </div>
     </>
+  );
+}
+
+const PHASE = {
+  registration: ['info', 'Paraqitja e hapur'],
+  grading: ['warn', 'Paraqitja u mbyll · koha e notimit'],
+  closed: ['bad', 'Afati i mbyllur · ndryshim vetëm me ankesë të pranuar'],
+};
+
+function PeriodLine({ w }) {
+  const [tone, label] = PHASE[w.phase] ?? ['muted', w.phase];
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
+      <Chip tone={tone}>{label}</Chip>
+      paraqitja deri më {formatDate(w.registrationCloses)} · notimi deri më {formatDate(w.gradingCloses)} · ankesa brenda {w.appealDays} ditëve
+    </p>
   );
 }
 
@@ -60,7 +83,15 @@ function Grades({ data, me, via, act }) {
         </thead>
         <tbody>
           {data.students.map((s) => (
-            <GradeRow key={`${s.id}-${s.grade.value}-${s.registered}`} student={s} held={data.lectures.length} me={me} via={via} act={act} />
+            <GradeRow
+              key={`${s.id}-${s.grade.value}-${s.registered}-${s.appeal?.status ?? ''}`}
+              student={s}
+              held={data.lectures.length}
+              closed={data.examWindow?.phase === 'closed'}
+              me={me}
+              via={via}
+              act={act}
+            />
           ))}
         </tbody>
       </Table>
@@ -68,12 +99,15 @@ function Grades({ data, me, via, act }) {
   );
 }
 
-function GradeRow({ student, held, me, via, act }) {
+function GradeRow({ student, held, closed, me, via, act }) {
   const current = student.grade.value;
+  const appeal = student.appeal;
+  const accepted = appeal?.status === 'ACCEPTED';
+  const locked = !student.registered || (closed && !accepted); // pas mbylljes së afatit: vetëm me ankesë të pranuar
   const [draft, setDraft] = useState(current ?? '');
   const [saving, setSaving] = useState(false);
   const [signError, setSignError] = useState(null);
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useState(accepted ? `Ankesa #${appeal.id} u pranua` : '');
   const dirty = draft !== '' && Number(draft) !== current;
   const revising = current != null; // ndryshimi i një note ekzistuese kërkon arsye
   const reasonOk = !revising || reason.trim().length >= 5;
@@ -123,7 +157,7 @@ function GradeRow({ student, held, me, via, act }) {
           <select
             className="select"
             value={draft}
-            disabled={!student.registered}
+            disabled={locked}
             onChange={(e) => setDraft(e.target.value)}
             aria-label={`Nota për ${student.name}`}
           >
@@ -153,6 +187,7 @@ function GradeRow({ student, held, me, via, act }) {
           />
         )}
         {signError && <p className="mt-1 text-xs text-bad">{signError}</p>}
+        {appeal && <AppealBox appeal={appeal} act={act} />}
       </td>
       <td className="text-sm text-muted">
         {student.grade.by ? (
@@ -172,6 +207,54 @@ function GradeRow({ student, held, me, via, act }) {
         )}
       </td>
     </tr>
+  );
+}
+
+/** Ankesa e studentit: profesori e pranon (pastaj ndryshon notën me nënshkrim) ose e refuzon, gjithmonë me përgjigje. */
+function AppealBox({ appeal, act }) {
+  const [response, setResponse] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ok = response.trim().length >= 5;
+
+  async function respond(accept) {
+    setBusy(true);
+    await act('/sems/appeal/respond', { appealId: appeal.id, accept, response: response.trim() });
+    setBusy(false);
+  }
+
+  return (
+    <div className="mt-2 max-w-sm rounded-md border border-line p-2 text-xs">
+      <div className="flex items-center gap-2">
+        <AppealChip appeal={appeal} />
+        <span className="text-muted">#{appeal.id} · {formatDateTime(appeal.at)}</span>
+      </div>
+      <p className="mt-1">„{appeal.text}"</p>
+      {appeal.status === 'OPEN' ? (
+        <>
+          <input
+            className="select mt-2 w-full"
+            value={response}
+            maxLength={300}
+            onChange={(e) => setResponse(e.target.value)}
+            placeholder="Përgjigja për studentin (min. 5 karaktere)"
+            aria-label="Përgjigja për ankesën"
+          />
+          <div className="mt-2 flex gap-2">
+            <button className="btn btn-primary btn-sm" disabled={!ok || busy} onClick={() => respond(true)}>
+              Prano
+            </button>
+            <button className="btn btn-secondary btn-sm" disabled={!ok || busy} onClick={() => respond(false)}>
+              Refuzo
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {appeal.response && <p className="mt-1 text-muted">Përgjigja: {appeal.response}</p>}
+          {appeal.status === 'ACCEPTED' && <p className="mt-1 text-primary">Zgjidh notën e re më lart dhe nënshkruaje.</p>}
+        </>
+      )}
+    </div>
   );
 }
 

@@ -12,6 +12,50 @@ export const COURSES = Object.freeze([
 
 export const EXAM_PERIOD = 'Afati i Janarit 2027';
 
+/**
+ * Afati i provimeve ka data reale, jo vetëm emër:
+ *  - `registration`: studentët paraqesin/anulojnë provimet deri në `registrationCloses`;
+ *  - `grading`: paraqitja është mbyllur, profesori vendos notat deri në `gradingCloses`;
+ *  - `closed`: afati është mbyllur — nota vendoset ose ndryshohet VETËM përmes një ankese të pranuar.
+ * Datat ndryshohen te backend\.env (EXAM_REGISTRATION_CLOSES, EXAM_GRADING_CLOSES, APPEAL_DAYS),
+ * p.sh. për ta treguar në demo mbylljen e afatit.
+ */
+export const DEFAULT_EXAM_WINDOW = Object.freeze({
+  name: EXAM_PERIOD,
+  registrationCloses: '2027-01-15T23:59:00+01:00',
+  gradingCloses: '2027-02-10T23:59:00+01:00',
+  appealDays: 3,
+});
+export const APPEAL_TEXT_MIN = 10;
+export const APPEAL_TEXT_MAX = 500;
+export const APPEAL_RESPONSE_MIN = 5;
+export const APPEAL_RESPONSE_MAX = 300;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const fmtDate = (ms) => {
+  const d = new Date(ms);
+  return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
+};
+
+/** Bashkon datat nga konfigurimi me ato të parazgjedhura dhe i validon (fail-fast). */
+export function normalizeExamWindow(input = {}) {
+  const given = Object.fromEntries(Object.entries(input ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ''));
+  const w = { ...DEFAULT_EXAM_WINDOW, ...given };
+  const registrationCloses = Date.parse(w.registrationCloses);
+  const gradingCloses = Date.parse(w.gradingCloses);
+  if (!Number.isFinite(registrationCloses) || !Number.isFinite(gradingCloses)) {
+    throw new Error('Afati i provimeve: EXAM_REGISTRATION_CLOSES / EXAM_GRADING_CLOSES duhet të jenë data (p.sh. 2027-01-15T23:59).');
+  }
+  if (registrationCloses >= gradingCloses) {
+    throw new Error('Afati i provimeve: mbyllja e paraqitjes duhet të jetë para mbylljes së notimit.');
+  }
+  if (!Number.isInteger(w.appealDays) || w.appealDays < 1 || w.appealDays > 30) {
+    throw new Error('APPEAL_DAYS duhet të jetë numër i plotë nga 1 deri në 30.');
+  }
+  return Object.freeze({ name: w.name, registrationCloses, gradingCloses, appealDays: w.appealDays });
+}
+
 /** Lënda që jep profesori (një lëndë për PoC). */
 export const PROFESSOR_COURSE = 'BC';
 
@@ -74,8 +118,10 @@ export class SemsStore {
    * domain (opsional) = domain-i EIP-712: nëse jepet, notat fillestare nënshkruhen nga profesorët demo të lëndëve.
    * shareSeeds: kredencialet e notave fillestare ndahen vetëm kur ato mund të verifikohen (modaliteti mock).
    */
-  constructor({ storage = null, domain = null, shareSeeds = false } = {}) {
+  constructor({ storage = null, domain = null, shareSeeds = false, examWindow = null, now = () => Date.now() } = {}) {
     this.storage = storage;
+    this.examWindow = normalizeExamWindow(examWindow ?? {});
+    this.now = now;
     this.domain = domain;
     this.shareSeeds = shareSeeds;
     this.ready = false;
@@ -162,7 +208,7 @@ export class SemsStore {
   }
 
   #restore(data) {
-    this.students = data.students.map((s) => ({ ...s, registered: new Set(s.registered) }));
+    this.students = data.students.map((s) => ({ ...s, registered: new Set(s.registered), appeals: s.appeals ?? [] }));
     this.lectures = Object.fromEntries(
       Object.entries(data.lectures).map(([code, list]) => [code, list.map((l) => ({ ...l, present: new Set(l.present), locked: l.locked ?? true }))]),
     );
@@ -236,6 +282,7 @@ export class SemsStore {
       grades: Object.fromEntries(COURSES.map((c) => [c.code, { value: grades[c.code] ?? null, by: null, at: null, proof: null, reason: null, history: [] }])),
       // Provimi i notuar llogaritet si i paraqitur.
       registered: new Set([...COURSES.filter((c) => grades[c.code] != null).map((c) => c.code), ...registered]),
+      appeals: [], // ankesat e studentit për notat (historia e plotë, nuk fshihen)
     };
     this.students.push(student);
     this.#changed();
@@ -288,6 +335,9 @@ export class SemsStore {
       attendance: { attended: this.#attended(c.code, s.id), held: this.lectures[c.code].length },
       exam: c.exam,
       registered: s.registered.has(c.code),
+      appeal: this.#publicAppeal(this.#latestAppeal(s, c.code)),
+      appealDeadline: this.#appealDeadline(s.grades[c.code]),
+      canAppeal: this.#appealBlock(s, c.code) === null,
     }));
     const values = courses.map((c) => c.grade.value).filter((v) => v !== null);
     const attended = courses.reduce((a, c) => a + c.attendance.attended, 0);
@@ -296,6 +346,7 @@ export class SemsStore {
       student: { index: s.index, name: s.name },
       semesters: semestersFor(s.index),
       examPeriod: EXAM_PERIOD,
+      examWindow: this.examStatus(),
       courses,
       summary: {
         average: values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100 : null,
@@ -312,6 +363,7 @@ export class SemsStore {
     return {
       course: { code: c.code, name: c.name, professor: c.professor },
       examPeriod: EXAM_PERIOD,
+      examWindow: this.examStatus(),
       exam: c.exam,
       students: this.students.map((s) => ({
         id: s.id,
@@ -320,7 +372,9 @@ export class SemsStore {
         grade: s.grades[c.code],
         registered: s.registered.has(c.code),
         attended: this.#attended(c.code, s.id),
+        appeal: this.#publicAppeal(this.#latestAppeal(s, c.code)),
       })),
+      openAppeals: this.students.filter((s) => s.appeals.some((a) => a.course === c.code && a.status === 'OPEN')).length,
       lectures: this.lectures[c.code].map((l) => ({ n: l.n, date: l.date, present: [...l.present], locked: l.locked })),
     };
   }
@@ -333,6 +387,13 @@ export class SemsStore {
     const s = this.#student(studentId);
     if (!s.registered.has(PROFESSOR_COURSE)) {
       throw new HttpError(409, 'NOT_REGISTERED', 'Studenti nuk e ka paraqitur provimin.');
+    }
+    if (this.examStatus().phase === 'closed' && !this.#appealWith(s, PROFESSOR_COURSE, 'ACCEPTED')) {
+      throw new HttpError(
+        409,
+        'EXAM_PERIOD_CLOSED',
+        `${this.examWindow.name} u mbyll më ${fmtDate(this.examWindow.gradingCloses)}. Nota mund të ndryshohet vetëm përmes një ankese të pranuar.`,
+      );
     }
     return s;
   }
@@ -353,8 +414,18 @@ export class SemsStore {
     if (current.value !== null) {
       history.push({ value: current.value, by: current.by, at: current.at, reason: current.reason ?? null, proof: current.proof });
     }
-    s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at: new Date().toISOString(), proof, reason: reason || null, history };
+    const at = new Date(this.now()).toISOString();
+    s.grades[PROFESSOR_COURSE] = { value: grade, by: professor, at, proof, reason: reason || null, history };
     if (proof) this.usedDigests.add(proof.digest);
+    // Ankesa e pranuar (ose ende e hapur) mbyllet me versionin e ri të notës.
+    for (const a of s.appeals) {
+      if (a.course === PROFESSOR_COURSE && (a.status === 'ACCEPTED' || a.status === 'OPEN')) {
+        a.status = 'RESOLVED';
+        a.resolvedAt = at;
+        a.resolvedGrade = grade;
+        a.resolvedDigest = proof?.digest ?? null;
+      }
+    }
     this.#changed();
     return s;
   }
@@ -397,8 +468,115 @@ export class SemsStore {
     if (s.grades[c.code].value !== null) {
       throw new HttpError(409, 'ALREADY_GRADED', 'Ky provim është notuar tashmë.');
     }
+    if (this.examStatus().phase !== 'registration') {
+      throw new HttpError(409, 'REGISTRATION_CLOSED', `Paraqitja e provimeve për ${this.examWindow.name} u mbyll më ${fmtDate(this.examWindow.registrationCloses)}.`);
+    }
     if (register) s.registered.add(c.code);
     else s.registered.delete(c.code);
     this.#changed();
+  }
+  // ───────────── Afati i provimeve ─────────────
+
+  /** Faza aktuale e afatit: 'registration' → 'grading' → 'closed'. */
+  examStatus() {
+    const w = this.examWindow;
+    const t = this.now();
+    const phase = t < w.registrationCloses ? 'registration' : t < w.gradingCloses ? 'grading' : 'closed';
+    return {
+      name: w.name,
+      phase,
+      registrationCloses: new Date(w.registrationCloses).toISOString(),
+      gradingCloses: new Date(w.gradingCloses).toISOString(),
+      appealDays: w.appealDays,
+    };
+  }
+
+  // ───────────── Ankesat ─────────────
+
+  #appealWith(s, code, status) {
+    return s.appeals.find((a) => a.course === code && a.status === status) ?? null;
+  }
+
+  #latestAppeal(s, code) {
+    return s.appeals.filter((a) => a.course === code).at(-1) ?? null;
+  }
+
+  #publicAppeal(a) {
+    if (!a) return null;
+    const { id, grade, text, at, status, response, respondedAt, resolvedGrade = null, resolvedAt = null } = a;
+    return { id, grade, text, at, status, response, respondedAt, resolvedGrade, resolvedAt };
+  }
+
+  /** Afati i ankesës: `appealDays` ditë nga vendosja e notës (ISO), ose null nëse nuk ka notë. */
+  #appealDeadline(g) {
+    if (g.value === null || !g.at) return null;
+    return new Date(Date.parse(g.at) + this.examWindow.appealDays * DAY_MS).toISOString();
+  }
+
+  /** Pse studenti NUK mund të ankohet tani (HttpError), ose null nëse mundet. */
+  #appealBlock(s, code) {
+    const g = s.grades[code];
+    if (g.value === null) return new HttpError(409, 'NOT_GRADED', 'Ankesa bëhet vetëm për një notë të vendosur.');
+    if (s.appeals.some((a) => a.course === code && (a.status === 'OPEN' || a.status === 'ACCEPTED'))) {
+      return new HttpError(409, 'APPEAL_PENDING', 'Ke tashmë një ankesë në shqyrtim për këtë lëndë.');
+    }
+    if (s.appeals.some((a) => a.course === code && a.gradeAt === g.at)) {
+      return new HttpError(409, 'APPEAL_EXISTS', 'Për këtë notë është bërë tashmë një ankesë.');
+    }
+    const deadline = this.#appealDeadline(g);
+    if (!deadline || this.now() > Date.parse(deadline)) {
+      return new HttpError(409, 'APPEAL_WINDOW_CLOSED', `Ankesa bëhet brenda ${this.examWindow.appealDays} ditëve nga vendosja e notës.`);
+    }
+    return null;
+  }
+
+  /** Studenti ankohet për notën e një lënde (brenda afatit të ankesës). Ankesa nuk fshihet kurrë. */
+  fileAppeal(address, code, text) {
+    const c = this.#course(code);
+    const s = this.studentForWallet(address);
+    const body = typeof text === 'string' ? text.trim() : '';
+    if (body.length < APPEAL_TEXT_MIN || body.length > APPEAL_TEXT_MAX) {
+      throw badRequest('APPEAL_TEXT', `Përshkruaj arsyen e ankesës (${APPEAL_TEXT_MIN}–${APPEAL_TEXT_MAX} karaktere).`);
+    }
+    const block = this.#appealBlock(s, c.code);
+    if (block) throw block;
+    const g = s.grades[c.code];
+    const id = 1 + Math.max(0, ...this.students.flatMap((x) => x.appeals.map((a) => a.id)));
+    const appeal = {
+      id,
+      course: c.code,
+      grade: g.value,
+      gradeAt: g.at,
+      gradeDigest: g.proof?.digest ?? null,
+      text: body,
+      at: new Date(this.now()).toISOString(),
+      status: 'OPEN',
+      response: null,
+      respondedAt: null,
+      respondedBy: null,
+    };
+    s.appeals.push(appeal);
+    this.#changed();
+    return appeal;
+  }
+
+  /** Profesori i lëndës e pranon ose e refuzon ankesën, me përgjigje të detyrueshme. */
+  respondAppeal(appealId, accept, response, professor) {
+    const id = Number(appealId);
+    const s = this.students.find((x) => x.appeals.some((a) => a.id === id));
+    const appeal = s?.appeals.find((a) => a.id === id);
+    if (!appeal) throw notFound('APPEAL_NOT_FOUND', 'Ankesa nuk u gjet.');
+    if (appeal.course !== PROFESSOR_COURSE) throw new HttpError(403, 'NOT_YOUR_COURSE', 'Kjo ankesë nuk është për lëndën tënde.');
+    if (appeal.status !== 'OPEN') throw new HttpError(409, 'APPEAL_NOT_OPEN', 'Kësaj ankese i është përgjigjur tashmë.');
+    const text = typeof response === 'string' ? response.trim() : '';
+    if (text.length < APPEAL_RESPONSE_MIN || text.length > APPEAL_RESPONSE_MAX) {
+      throw badRequest('RESPONSE_REQUIRED', `Shkruaj përgjigjen për studentin (${APPEAL_RESPONSE_MIN}–${APPEAL_RESPONSE_MAX} karaktere).`);
+    }
+    appeal.status = accept ? 'ACCEPTED' : 'REJECTED';
+    appeal.response = text;
+    appeal.respondedAt = new Date(this.now()).toISOString();
+    appeal.respondedBy = professor;
+    this.#changed();
+    return { student: s, appeal };
   }
 }

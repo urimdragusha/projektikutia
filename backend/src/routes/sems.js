@@ -149,5 +149,26 @@ export function createSemsRouter(deps) {
     res.json({ ok: true });
   });
 
+  // Ankesa e studentit për notën (brenda APPEAL_DAYS nga vendosja). Ruhet përgjithmonë, nuk fshihet.
+  router.post('/appeal', studentOnly, (req, res) => {
+    const { course, text } = req.body ?? {};
+    const appeal = sems.fileAppeal(req.user.address, course, text);
+    auditLog.append({ actor: req.user.address, action: 'APPEAL_FILED', target: course, details: `ankesa #${appeal.id} për notën ${appeal.grade}` });
+    res.json({ ok: true, appeal: appeal.id });
+  });
+
+  // Profesori pranon/refuzon ankesën. E pranuara lejon ndryshimin e notës edhe pas mbylljes së afatit.
+  router.post('/appeal/respond', professorOnly, (req, res) => {
+    const { appealId, accept, response } = req.body ?? {};
+    const { student, appeal } = sems.respondAppeal(appealId, accept === true, response, req.user.address);
+    auditLog.append({
+      actor: req.user.address,
+      action: appeal.status === 'ACCEPTED' ? 'APPEAL_ACCEPTED' : 'APPEAL_REJECTED',
+      target: `${student.index} ${student.name}`,
+      details: `ankesa #${appeal.id} · ${appeal.response}`,
+    });
+    res.json({ ok: true, status: appeal.status });
+  });
+
   return router;
 }
