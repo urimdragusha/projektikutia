@@ -13,7 +13,7 @@ export const DEMO_WALLETS = [
   {
     role: 'PROFESSOR',
     label: 'Profesor',
-    who: 'Teknologjitë Blockchain',
+    who: 'Programimi për rrjete',
     address: '0x1688dEB6e754284e2304f15a7557d86Cd8F9394c',
     privateKey: '0x22a0dc0181dd7b6ec65407ac77f6ad4fbb45c6e1faeaccccc9b87c0e3552744f',
   },

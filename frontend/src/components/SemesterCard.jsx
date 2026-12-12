@@ -35,8 +35,26 @@ function NotebookIcon() {
   );
 }
 
+/** Lëndët e një semestri: profesori dhe nota (semestrat e kaluar) ose statusi (semestri aktual). */
+function CourseList({ courses }) {
+  return (
+    <ul className="mt-3 divide-y divide-line rounded-md border border-line bg-card text-sm">
+      {courses.map((c) => (
+        <li key={c.code} className="flex items-center justify-between gap-4 px-3 py-2">
+          <div>
+            <p>{c.name}</p>
+            <p className="text-xs text-muted">{c.professor}</p>
+          </div>
+          <span className={`whitespace-nowrap ${c.grade != null ? 'font-serif text-lg' : 'text-muted'}`}>{c.grade ?? 'pa notë'}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function SemesterCard({ semesters }) {
   const [hidden, setHidden] = useState(readHidden);
+  const [open, setOpen] = useState(null); // numri i semestrit me lëndët e hapura
   if (!semesters?.current) return null;
   const { current, history } = semesters;
 
@@ -71,19 +89,36 @@ export default function SemesterCard({ semesters }) {
             <p className="mt-0.5 text-muted">
               {current.year} · regjistruar më {formatDay(current.registeredAt)}
             </p>
+            {current.courses?.length > 0 && (
+              <button className="mt-2 text-sm font-medium text-primary hover:underline" onClick={() => setOpen(open === current.number ? null : current.number)}>
+                {open === current.number ? 'Fshih lëndët' : `Lëndët (${current.courses.length})`}
+              </button>
+            )}
+            {open === current.number && <CourseList courses={current.courses} />}
           </div>
 
           {history.length > 0 && (
             <>
               <p className="mt-6 text-xs font-bold tracking-wider text-muted uppercase">Historiku i regjistrimeve</p>
-              <ul className="mt-2 max-h-72 space-y-2 overflow-y-auto pr-1">
+              <ul className="mt-2 max-h-[32rem] space-y-2 overflow-y-auto pr-1">
                 {history.map((s) => (
-                  <li key={s.number} className="flex items-center justify-between gap-4 rounded-lg border border-line px-4 py-3">
-                    <div>
-                      <p>{s.label}</p>
-                      <p className="text-sm text-muted">{s.year}</p>
+                  <li key={s.number} className="rounded-lg border border-line px-4 py-3">
+                    <div className="flex items-center justify-between gap-4">
+                      <div>
+                        <p>{s.label}</p>
+                        <p className="text-sm text-muted">
+                          {s.year}
+                          {s.average != null && ` · mesatarja ${s.average}`}
+                        </p>
+                        {s.courses?.length > 0 && (
+                          <button className="mt-1 text-sm font-medium text-primary hover:underline" onClick={() => setOpen(open === s.number ? null : s.number)}>
+                            {open === s.number ? 'Fshih lëndët' : `Lëndët dhe notat (${s.courses.length})`}
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-sm whitespace-nowrap text-muted tabular-nums">{formatDay(s.registeredAt)}</p>
                     </div>
-                    <p className="text-sm whitespace-nowrap text-muted tabular-nums">{formatDay(s.registeredAt)}</p>
+                    {open === s.number && <CourseList courses={s.courses} />}
                   </li>
                 ))}
               </ul>

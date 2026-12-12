@@ -3,12 +3,81 @@ import { badRequest, notFound, HttpError } from '../utils/errors.js';
 import { DEMO_STUDENT, URIM_STUDENT } from '../demoWallets.js';
 import { ZERO_HASH, buildGradeMessage, gradeDigest, seedProfessor, studentAddressFor } from './gradeProof.js';
 
-// Të dhëna fiktive.
-export const COURSES = Object.freeze([
-  { code: 'BC', name: 'Teknologjitë Blockchain', professor: 'Prof. Dr. Agron Rexha', exam: { date: '2027-01-20T10:00', room: 'Salla 312' } },
-  { code: 'KR', name: 'Kriptografia e Aplikuar', professor: 'Prof. Asoc. Mimoza Leka', exam: { date: '2027-01-24T12:00', room: 'Salla 205' } },
-  { code: 'RR', name: 'Siguria e Rrjetave Kompjuterike', professor: 'Prof. Dr. Ilir Dema', exam: { date: '2027-01-28T09:00', room: 'Amfiteatri A' } },
-]);
+// Plani mësimor (Baçelor, 6 semestra): lëndët dhe profesorët e tyre. Notat dhe studentët janë fiktivë.
+const P = {
+  hamiti: 'Prof. Asoc. Dr. Valdete Rexhebeqaj Hamiti',
+  veliu: 'Prof. Ass. Dr. Valon Veliu',
+  ibrani: 'Prof. Dr. Mimoza Ibrani',
+  rexhepi: 'Prof. Ass. Dr. Avni Rexhepi',
+  rexha: 'Prof. Dr. Blerim Rexha',
+  sejdiu: 'Prof. Ass. Dr. Besmir Sejdiu',
+  mazrekaj: 'Prof. Ass. Dr. Artan Mazrekaj',
+  maloku: 'Prof. Asoc. Dr. Hena Maloku',
+  zabeli: 'Prof. Dr. Milaim Zabeli',
+  dobruna: 'Prof. Ass. Dr. Jeta Dobruna',
+  krasniqi: 'Prof. Dr. Bujar Krasniqi',
+  ehamiti: 'Prof. Dr. Enver Hamiti',
+  limani: 'Prof. Asoc. Dr. Zana Limani',
+  sadiku: 'Prof. Ass. Dr. Nora Sadiku-Dushi',
+};
+
+export const CURRICULUM = Object.freeze({
+  1: [
+    { code: 'ALK1', name: 'Algjebra lineare me Kalkulus 1', professor: P.hamiti },
+    { code: 'FI1', name: 'Fizika inxhinierike 1', professor: P.veliu },
+    { code: 'BIE1', name: 'Bazat e inxhinierisë elektrike 1', professor: P.ibrani },
+    { code: 'BP', name: 'Bazat e programimit', professor: P.rexhepi },
+    { code: 'SHK', name: 'Shkathtësitë e komunikimit', professor: P.rexha },
+    { code: 'VBS', name: 'Veglat bazë softuerike', professor: P.sejdiu },
+  ],
+  2: [
+    { code: 'GAK2', name: 'Gjeometri analitike me Kalkulus 2', professor: P.hamiti },
+    { code: 'FI2', name: 'Fizika inxhinierike', professor: P.veliu },
+    { code: 'BIE2', name: 'Bazat e inxhinierisë elektrike 2', professor: P.ibrani },
+    { code: 'ASD', name: 'Algoritmet dhe strukturat e të dhënave', professor: P.rexhepi },
+    { code: 'QD', name: 'Qarqet digjitale', professor: P.mazrekaj },
+  ],
+  3: [
+    { code: 'PS', name: 'Probabilitet dhe statistikë', professor: P.hamiti },
+    { code: 'SI', name: 'Sinjalet dhe Informacioni', professor: P.maloku },
+    { code: 'ETIK', name: 'Elektronika për TIK', professor: P.zabeli },
+    { code: 'TI', name: 'Teknologjitë e Internetit', professor: P.dobruna },
+    { code: 'VSI', name: 'Veglat softuerike per Inxhinieri (Matlab, Python, etj.)', professor: P.krasniqi },
+  ],
+  4: [
+    { code: 'KD', name: 'Komunikimet digjitale', professor: P.ehamiti },
+    { code: 'VEM', name: 'Valët elektromagnetike', professor: P.ibrani },
+    { code: 'TD', name: 'Transmetimi i të dhënave', professor: P.krasniqi },
+    { code: 'RK', name: 'Rrjetet komunikuese', professor: P.limani },
+    { code: 'PRA4', name: 'Praktika', professor: P.maloku },
+    { code: 'MP', name: 'Menaxhimi i projekteve', professor: P.sadiku },
+  ],
+  5: [
+    { code: 'PRK', name: 'Projekte ne rrjete dhe komunikime', professor: P.dobruna, exam: { date: '2027-01-18T10:00', room: 'Salla 312' } },
+    { code: 'IOT', name: 'Internet of Things', professor: P.krasniqi, exam: { date: '2027-01-20T12:00', room: 'Laboratori 421' } },
+    { code: 'PR', name: 'Programimi për rrjete', professor: P.limani, exam: { date: '2027-01-22T10:00', room: 'Laboratori 418' } },
+    { code: 'PSS', name: 'Procesimi i sinjaleve dhe sistemet', professor: P.maloku, exam: { date: '2027-01-25T09:00', room: 'Amfiteatri A' } },
+    { code: 'PRA5', name: 'Praktike', professor: P.maloku, exam: { date: '2027-01-27T11:00', room: 'Salla 205' } },
+    { code: 'TSM', name: 'Teknologjitë dhe sistemet multimediale', professor: P.maloku, exam: { date: '2027-01-29T10:00', room: 'Salla 312' } },
+  ],
+  6: [
+    { code: 'RFM', name: 'Inxhinieria e RF dhe Mikrovalëve', professor: P.ehamiti },
+    { code: 'KM', name: 'Komunikimet mobile', professor: P.dobruna },
+    { code: 'IAM', name: 'Inteligjenca artificiale dhe metodat e aplikuara', professor: P.limani },
+    { code: 'PP', name: 'Projekti përfundimtar (Praktika profesionale dhe prezantimi)', professor: P.maloku },
+    { code: 'KO', name: 'Komunikimet Optike', professor: P.krasniqi },
+  ],
+});
+
+/** Lëndët e semestrit aktual (V, 2026/27): këtu vendosen, nënshkruhen dhe ankorohen notat. */
+export const COURSES = Object.freeze(CURRICULUM[5]);
+
+/** Notat e semestrave të kaluar (fiktive, deterministe): shfaqen në kartën "Semestri", nuk nënshkruhen. */
+function pastGrade(studentId, code) {
+  let h = 0;
+  for (const ch of code) h = (h * 31 + ch.charCodeAt(0)) % 997;
+  return 6 + ((studentId * 7 + h * 3) % 5);
+}
 
 export const EXAM_PERIOD = 'Afati i Janarit 2027';
 
@@ -57,23 +126,24 @@ export function normalizeExamWindow(input = {}) {
 }
 
 /** Lënda që jep profesori (një lëndë për PoC). */
-export const PROFESSOR_COURSE = 'BC';
+export const PROFESSOR_COURSE = 'PR';
 
-// [emri, portofoli, notat {BC, KR, RR}, provime të paraqitura pa notë]
+// [emri, portofoli, notat e semestrit aktual, provime të paraqitura pa notë]
+// PR = lënda e profesorit demo (Programimi për rrjete).
 const SEED = [
-  ['Arbër Krasniqi', DEMO_STUDENT, { KR: 9, RR: 8 }, []],
-  ['Blerta Gashi', null, { BC: 10, KR: 10, RR: 9 }, []],
-  ['Dren Berisha', null, { KR: 7 }, ['BC']],
-  ['Elira Hoxha', null, { BC: 8, KR: 8, RR: 10 }, []],
-  ['Fatlind Morina', null, { KR: 6, RR: 7 }, ['BC']],
-  ['Gentiana Shala', null, { BC: 7, KR: 9, RR: 8 }, []],
-  ['Jehona Kastrati', null, { BC: 6, RR: 6 }, ['KR']],
-  ['Lirije Zeka', null, { KR: 8, RR: 9 }, []],
-  // Notat KR dhe RR i kanë vendosur profesorët e atyre lëndëve; BC e paraqet vetë në demo.
-  ['Urim Dragusha', URIM_STUDENT, { KR: 10, RR: 9 }, []],
+  ['Arbër Krasniqi', DEMO_STUDENT, { IOT: 9, PSS: 8 }, []],
+  ['Blerta Gashi', null, { PR: 10, IOT: 10, PSS: 9, PRK: 9 }, []],
+  ['Dren Berisha', null, { IOT: 7 }, ['PR']],
+  ['Elira Hoxha', null, { PR: 8, IOT: 8, PSS: 10, TSM: 9 }, []],
+  ['Fatlind Morina', null, { IOT: 6, PSS: 7 }, ['PR']],
+  ['Gentiana Shala', null, { PR: 7, IOT: 9, PSS: 8, PRA5: 10 }, []],
+  ['Jehona Kastrati', null, { PR: 6, PSS: 6 }, ['IOT']],
+  ['Lirije Zeka', null, { IOT: 8, PSS: 9, PRK: 8 }, []],
+  // Notat IOT dhe PSS i kanë vendosur profesorët e atyre lëndëve; PR e paraqet vetë në demo.
+  ['Urim Dragusha', URIM_STUDENT, { IOT: 10, PSS: 9 }, []],
 ];
 
-const LECTURES_HELD = { BC: 9, KR: 10, RR: 10 };
+const LECTURES_HELD = { PRK: 10, IOT: 10, PR: 9, PSS: 10, PRA5: 6, TSM: 9 };
 
 // Notat fillestare janë nënshkruar më 15.09.2026 nga profesorët e lëndëve (çelësa demo të derivuar).
 const SEED_TS = Math.floor(Date.UTC(2026, 8, 15, 10, 0) / 1000);
@@ -129,7 +199,13 @@ export class SemsStore {
     this.usedDigests = new Set(); // nënshkrimet e përdorura (kundër replay)
     this.lectures = {}; // kodi i lëndës => [{ n, date, present: Set<studentId> }]
 
-    const saved = storage?.load() ?? null;
+    let saved = storage?.load() ?? null;
+    // Skedar DAR me lëndë të tjera (p.sh. lëndët e vjetra demo): nis nga e para me planin aktual mësimor.
+    const codes = COURSES.map((c) => c.code).join(',');
+    if (saved && (saved.courses ?? []).join(',') !== codes) {
+      console.warn('⚠ DAR: lëndët e ruajtura nuk përputhen me planin mësimor aktual — të dhënat demo krijohen nga e para.');
+      saved = null;
+    }
     let added = false;
     if (saved) {
       this.#restore(saved);
@@ -198,7 +274,8 @@ export class SemsStore {
   /** Gjendja si JSON i thjeshtë (Set → array) për ruajtje të enkriptuar. */
   snapshot() {
     return {
-      version: 1,
+      version: 2,
+      courses: COURSES.map((c) => c.code),
       students: this.students.map((s) => ({ ...s, registered: [...s.registered] })),
       lectures: Object.fromEntries(
         Object.entries(this.lectures).map(([code, list]) => [code, list.map((l) => ({ ...l, present: [...l.present] }))]),
@@ -344,7 +421,7 @@ export class SemsStore {
     const held = courses.reduce((a, c) => a + c.attendance.held, 0);
     return {
       student: { index: s.index, name: s.name },
-      semesters: semestersFor(s.index),
+      semesters: this.#semestersWithCourses(s),
       examPeriod: EXAM_PERIOD,
       examWindow: this.examStatus(),
       courses,
@@ -578,5 +655,22 @@ export class SemsStore {
     appeal.respondedBy = professor;
     this.#changed();
     return { student: s, appeal };
+  }
+
+  /** Semestrat e kaluar me lëndët, profesorët dhe notat; semestri aktual me listën e lëndëve. */
+  #semestersWithCourses(s) {
+    const { current, history } = semestersFor(s.index);
+    const withCourses = (sem, graded) => {
+      const courses = (CURRICULUM[sem.number] ?? []).map((c) => ({
+        code: c.code,
+        name: c.name,
+        professor: c.professor,
+        grade: graded ? pastGrade(s.id, c.code) : (s.grades[c.code]?.value ?? null),
+      }));
+      const values = courses.map((c) => c.grade).filter((v) => v !== null);
+      const average = values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100 : null;
+      return { ...sem, courses, average };
+    };
+    return { current: withCourses(current, false), history: history.map((sem) => withCourses(sem, true)) };
   }
 }

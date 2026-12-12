@@ -206,7 +206,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
     const signature = await professor.signTypedData(domain, types, message);
     return call('/api/sems/grade', { method: 'POST', cookie, body: { studentId, grade: value, reason, timestamp: message.timestamp, signature } });
   }
-  const credentialBC = () => deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC').credential;
+  const credentialBC = () => deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR').credential;
 
   before(start);
   after(stop);
@@ -216,7 +216,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
   });
 
   test('nota → TAR në Compellio (vetëm hash + nënshkrues); ndryshimi → version 2 i të njëjtit TAR', async () => {
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const cookie = await signIn(professor);
 
     const first = await grade(cookie, 1, 8);
@@ -256,7 +256,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
     assert.equal(old.json.superseded, true);
   });
 
-  test('Urim Dragusha (MetaMask personal): notat e profesorëve të KR dhe RR janë TAR dhe verifikohen publikisht', async () => {
+  test('Urim Dragusha (MetaMask personal): notat e profesorëve të IOT dhe PSS janë TAR dhe verifikohen publikisht', async () => {
     assert.ok(config.mockStudents.includes(URIM_STUDENT), 'portofoli i Urimit është student në mock');
 
     const n = await registerSeedGrades(deps);
@@ -267,7 +267,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
     // Çelësi privat i Urimit është vetëm në MetaMask-un e tij: pamja merret drejtpërdrejt nga dosja e portofolit.
     const me = { json: deps.sems.studentView(URIM_STUDENT) };
     assert.equal(me.json.student.name, 'Urim Dragusha');
-    for (const code of ['KR', 'RR']) {
+    for (const code of ['IOT', 'PSS']) {
       const c = me.json.courses.find((x) => x.code === code);
       assert.equal(c.credential.student, URIM_STUDENT, 'nota i përket adresës së MetaMask-ut');
       assert.ok(c.grade.proof.registry.tarId, `${code}: TAR në Compellio`);
@@ -277,12 +277,12 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
       assert.equal(v.json.registry.status, 'REGISTERED');
       assert.equal(v.json.registry.integrity.onChain, 'MATCH');
     }
-    // BC nuk ka notë: Urimi e paraqet provimin vetë në demo.
-    assert.equal(me.json.courses.find((x) => x.code === 'BC').grade.value, null);
+    // PR nuk ka notë: Urimi e paraqet provimin vetë në demo.
+    assert.equal(me.json.courses.find((x) => x.code === 'PR').grade.value, null);
   });
 
   test('nota e manipuluar nuk përputhet me TAR-in; TAR i panjohur → NOT_FOUND', async () => {
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const cookie = await signIn(professor);
     await grade(cookie, 1, 7);
     const cred = credentialBC();
@@ -299,7 +299,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
   });
 
   test('dikush ndryshon TAR-in në bazën e Registry-t: checksum-i on-chain e zbulon (MISMATCH)', async () => {
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const cookie = await signIn(professor);
     const r = await grade(cookie, 1, 8);
     const tar = fake.state.tars.get(r.json.registry.tarId)[0];
@@ -311,7 +311,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
   });
 
   test('Registry jashtë funksionit: nota nuk ruhet (502); verifikimi tregon UNAVAILABLE pa rënë', async () => {
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const cookie = await signIn(professor);
     fake.state.failWrites = true;
     const failed = await grade(cookie, 1, 8);
@@ -409,7 +409,7 @@ describe('Compellio Registry — modaliteti mock', () => {
       const prof = ethers.Wallet.createRandom();
       const quiet = { auditLog: new AuditLog({ silent: true }) };
       const first = createDeps(cfg, new MockChainAuth({ professors: [prof.address] }), quiet);
-      first.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+      first.sems.setRegistration(DEMO_STUDENT, 'PR', true);
       const digest = ethers.id('nota-1');
       const ref = await first.registry.recordGrade({ digest, previous: ethers.ZeroHash, signer: prof.address, timestamp: 1790000000, domain: { name: 'SEMS ChainAuth', version: '1', chainId: cfg.chainId, verifyingContract: ethers.ZeroAddress } });
       first.sems.setGrade(1, 9, prof.address, { student: DEMO_STUDENT, digest, signature: '0x', timestamp: 1790000000, previous: ethers.ZeroHash, registry: ref });
@@ -441,8 +441,8 @@ describe('Compellio Registry — modaliteti mock', () => {
       assert.equal(store.students[0].name, 'Ndryshuar më parë');
       const view = store.studentView(URIM_STUDENT);
       assert.equal(view.student.name, 'Urim Dragusha');
-      assert.equal(view.courses.find((c) => c.code === 'KR').grade.value, 10);
-      assert.ok(view.courses.find((c) => c.code === 'KR').grade.proof.signature);
+      assert.equal(view.courses.find((c) => c.code === 'IOT').grade.value, 10);
+      assert.ok(view.courses.find((c) => c.code === 'IOT').grade.proof.signature);
       assert.ok(view.summary.attendancePct > 0);
       assert.equal(new SemsStore({ storage, domain }).students.length, store.students.length, 'shtohet vetëm një herë');
     } finally {

@@ -126,7 +126,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     const view = await call('/api/sems/me', { cookie: login.cookie });
     assert.equal(view.res.status, 200);
     assert.equal(view.json.role, 'PROFESSOR');
-    assert.equal(view.json.course.name, 'Teknologjitë Blockchain');
+    assert.equal(view.json.course.name, 'Programimi për rrjete');
     assert.equal(view.json.students.length, 9, '8 studentë fillestarë + Urim Dragusha');
 
     const noCookie = await call('/api/sems/me');
@@ -229,7 +229,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     const view = await call('/api/sems/me', { cookie: login.cookie });
     assert.equal(view.res.status, 200);
     assert.equal(view.json.role, 'STUDENT');
-    assert.equal(view.json.courses.length, 3);
+    assert.equal(view.json.courses.length, 6);
     assert.ok(!('students' in view.json), 'studenti nuk sheh listën e të tjerëve');
 
     const denied = await call('/api/sems/grade', { method: 'POST', cookie: login.cookie, body: { studentId: 1, grade: 10 } });
@@ -246,11 +246,11 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(early.res.status, 409);
     assert.equal(early.json.error.code, 'NOT_REGISTERED');
 
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const set = await signedGrade(professor, prof.cookie, 1, 9);
     assert.equal(set.res.status, 200);
 
-    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR');
     assert.equal(bc.grade.value, 9);
     assert.equal(bc.grade.by, professor.address);
 
@@ -260,13 +260,13 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
   test('7) Paraqitja e provimit (student) dhe vijueshmëria (profesor)', async () => {
     const stu = await signIn(student);
-    const reg = await call('/api/sems/exam-registration', { method: 'POST', cookie: stu.cookie, body: { course: 'KR', register: true } });
+    const reg = await call('/api/sems/exam-registration', { method: 'POST', cookie: stu.cookie, body: { course: 'IOT', register: true } });
     assert.equal(reg.res.status, 200);
     let view = await call('/api/sems/me', { cookie: stu.cookie });
-    assert.equal(view.json.courses.find((c) => c.code === 'KR').registered, true);
+    assert.equal(view.json.courses.find((c) => c.code === 'IOT').registered, true);
 
     const prof = await signIn(professor);
-    const asProf = await call('/api/sems/exam-registration', { method: 'POST', cookie: prof.cookie, body: { course: 'KR', register: true } });
+    const asProf = await call('/api/sems/exam-registration', { method: 'POST', cookie: prof.cookie, body: { course: 'IOT', register: true } });
     assert.equal(asProf.res.status, 403);
 
     const lec = await call('/api/sems/lecture', { method: 'POST', cookie: prof.cookie, body: {} });
@@ -276,8 +276,8 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     const mark = await call('/api/sems/attendance', { method: 'POST', cookie: prof.cookie, body: { lecture: 10, studentId, present: true } });
     assert.equal(mark.res.status, 200);
     view = await call('/api/sems/me', { cookie: stu.cookie });
-    const bcBefore = me.courses.find((c) => c.code === 'BC').attendance;
-    const bcAfter = view.json.courses.find((c) => c.code === 'BC').attendance;
+    const bcBefore = me.courses.find((c) => c.code === 'PR').attendance;
+    const bcAfter = view.json.courses.find((c) => c.code === 'PR').attendance;
     assert.equal(bcAfter.held, 10);
     assert.equal(bcAfter.attended, bcBefore.attended + 1);
 
@@ -287,7 +287,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
   test('8) Nota e nënshkruar EIP-712 ankorohet (vetëm hash) dhe verifikohet publikisht pa kyçje', async () => {
     const { DEMO_STUDENT } = await import('../src/demoWallets.js');
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const prof = await signIn(professor);
 
     const set = await signedGrade(professor, prof.cookie, 1, 9);
@@ -300,7 +300,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(anchor.professor, professor.address);
 
     // Studenti merr kredencialin për ta ndarë; verifikimi është publik (pa cookie).
-    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR');
     assert.equal(bc.credential.grade, 9);
     const ok = await call('/api/verify', { method: 'POST', body: bc.credential });
     assert.equal(ok.res.status, 200);
@@ -312,10 +312,10 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
   test('8b) Kredenciali i manipuluar (nota 9 → 10) dështon verifikimin publik', async () => {
     const { DEMO_STUDENT } = await import('../src/demoWallets.js');
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const prof = await signIn(professor);
     await signedGrade(professor, prof.cookie, 1, 9);
-    const { credential } = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+    const { credential } = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR');
 
     const forged = await call('/api/verify', { method: 'POST', body: { ...credential, grade: 10 } });
     assert.equal(forged.res.status, 200);
@@ -331,7 +331,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
   test('8c) Nënshkrim nga portofol tjetër, i skaduar ose i ripërdorur refuzohet', async () => {
     const { DEMO_STUDENT } = await import('../src/demoWallets.js');
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const prof = await signIn(professor);
 
     const prep = await call('/api/sems/grade/prepare', { method: 'POST', cookie: prof.cookie, body: { studentId: 1, grade: 8 } });
@@ -362,10 +362,10 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
   test('8d) Kill-Switch: profesori i revokuar nuk ankoron dot; kredenciali i vjetër mbetet VERIFIED por shënohet', async () => {
     const { DEMO_STUDENT } = await import('../src/demoWallets.js');
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const prof = await signIn(professor);
     await signedGrade(professor, prof.cookie, 1, 9);
-    const { credential } = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+    const { credential } = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR');
 
     chain.setRole(professor.address, null);
     const after = await call('/api/verify', { method: 'POST', body: credential });
@@ -380,7 +380,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
   test('9) Ndryshimi i notës kërkon arsye, lidhet me versionin paraprak dhe ankorohet me histori lineare', async () => {
     const { DEMO_STUDENT } = await import('../src/demoWallets.js');
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const prof = await signIn(professor);
 
     const first = await signedGrade(professor, prof.cookie, 1, 8);
@@ -403,7 +403,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(older.next, revised.json.digest);
 
     // Historia ruhet (nota e vjetër nuk fshihet) dhe kredenciali i ri mban arsyen.
-    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+    const bc = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR');
     assert.equal(bc.grade.value, 10);
     assert.equal(bc.grade.history.length, 1);
     assert.equal(bc.grade.history[0].value, 8);
@@ -415,7 +415,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(now.json.revision.reason, 'Gabim në përmbledhjen e pikëve');
 
     const old = bc.grade.history[0].proof;
-    const oldCred = { student: old.student, course: 'BC', grade: 8, timestamp: old.timestamp, previous: old.previous, reason: '', signature: old.signature };
+    const oldCred = { student: old.student, course: 'PR', grade: 8, timestamp: old.timestamp, previous: old.previous, reason: '', signature: old.signature };
     const stale = await call('/api/verify', { method: 'POST', body: oldCred });
     assert.equal(stale.json.status, 'VERIFIED');
     assert.equal(stale.json.superseded, true, 'versioni i vjetër shënohet si i zëvendësuar');
@@ -428,15 +428,15 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
   test('10) Notat e profesorëve të tjerë shfaqen të nënshkruara dhe verifikohen', async () => {
     const { DEMO_STUDENT } = await import('../src/demoWallets.js');
     const { seedProfessor } = await import('../src/services/gradeProof.js');
-    const kr = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'KR');
+    const kr = deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'IOT');
     assert.equal(kr.grade.value, 9);
-    assert.equal(kr.grade.byName, 'Prof. Asoc. Mimoza Leka');
-    assert.equal(kr.grade.by, seedProfessor('KR').address);
+    assert.equal(kr.grade.byName, 'Prof. Dr. Bujar Krasniqi');
+    assert.equal(kr.grade.by, seedProfessor('IOT').address);
     assert.equal(kr.grade.proof.seed, true);
 
     const check = await call('/api/verify', { method: 'POST', body: kr.credential });
     assert.equal(check.json.status, 'VERIFIED');
-    assert.equal(check.json.signer, seedProfessor('KR').address);
+    assert.equal(check.json.signer, seedProfessor('IOT').address);
   });
 
   test('11) Vijueshmëria kyçet: pas mbylljes së orës askush nuk e ndryshon më', async () => {

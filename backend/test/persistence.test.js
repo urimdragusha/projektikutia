@@ -29,7 +29,7 @@ describe('DAR — ruajtje e enkriptuar (AES-256-GCM)', () => {
       const k = key();
       const file = join(dir, 'sems.dar');
       const first = new SemsStore({ storage: new EncryptedFile({ path: file, key: k }) });
-      first.setRegistration(DEMO_STUDENT, 'BC', true);
+      first.setRegistration(DEMO_STUDENT, 'PR', true);
       const digest = '0x' + 'ab'.repeat(32);
       first.setGrade(1, 9, DEMO_PROFESSOR, { student: DEMO_STUDENT, digest, signature: '0x' + '11'.repeat(65), timestamp: 1790000000, txHash: '0x' + 'cd'.repeat(32), mock: true, anchoredAt: '2026-12-06T21:00:00.000Z' });
       first.addLecture();
@@ -38,7 +38,7 @@ describe('DAR — ruajtje e enkriptuar (AES-256-GCM)', () => {
       assert.ok(!raw.toString('latin1').includes('Krasniqi'), 'emrat nuk duken në skedar');
 
       const second = new SemsStore({ storage: new EncryptedFile({ path: file, key: k }) });
-      const bc = second.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC');
+      const bc = second.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR');
       assert.equal(bc.grade.value, 9);
       assert.equal(bc.registered, true);
       assert.equal(bc.credential.grade, 9);

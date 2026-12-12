@@ -65,10 +65,10 @@ describe('LIVE: SEMS + Compellio Registry real (DCAP.Web + Anvil)', { skip: !LIV
     const signature = await professor.signTypedData(domain, types, message);
     return call('/api/sems/grade', { method: 'POST', cookie, body: { studentId: 1, grade: value, reason, timestamp: message.timestamp, signature } });
   }
-  const credential = () => deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'BC').credential;
+  const credential = () => deps.sems.studentView(DEMO_STUDENT).courses.find((c) => c.code === 'PR').credential;
 
   test('nota → TAR real, ndryshimi → version 2, verifikimi kontrollon checksum-in në smart contract', async () => {
-    deps.sems.setRegistration(DEMO_STUDENT, 'BC', true);
+    deps.sems.setRegistration(DEMO_STUDENT, 'PR', true);
     const cookie = await signIn(professor);
 
     const first = await grade(cookie, 8);
