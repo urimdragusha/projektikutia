@@ -343,6 +343,16 @@ logout, JWT i falsifikuar, header-at e sigurisë dhe fail-closed `503`; si dhe n
 | POST | `/api/sems/appeal` | Student: `{ course, text }` → ankesë për notën (brenda `APPEAL_DAYS`) |
 | POST | `/api/sems/appeal/respond` | Profesor: `{ appealId, accept, response }` → pranon/refuzon ankesën |
 
+## Ndryshimet e fundit
+
+**13.12.2026**
+- **Testet:** pas kalimit në planin mësimor real, 4 teste kërkonin ende lëndën e vjetër `BC`. Tani përdorin `PR` (*Programimi për rrjete*) dhe kalojnë të 54.
+- **Ndaj / QR:** linku i verifikimit kodohet në UTF-8. Më parë, një arsye ndryshimi me karaktere jashtë Latin-1 (p.sh. "–" ose emoji) e rrëzonte krijimin e linkut. Linqet e vjetra mbeten të vlefshme.
+- **Backend-i jashtë funksionit:** kur proxy-ja e Vite-it kthen 502/503/504 (backend-i në portën 4000 nuk punon), faqja tregon një mesazh të qartë me hapat: shiko dritaren *SEMS Backend* ose rinis me `stop.bat` / `start.bat`.
+- **README:** u shtua *Quick start (English, for the jury)* dhe ky seksion.
+
+**Verifikuar:** 54/54 teste të backend-it, build i frontend-it, kompilimi i `ChainAuth.sol` (ABI e pandryshuar) dhe një test i plotë në shfletues (13/13): hyrja, paraqitja e provimit, nota → TAR v1, ndryshimi pa arsye refuzohet, ndryshimi me arsye → TAR v2, Ndaj / QR, verifikimi publik `VERIFIED`, nota e manipuluar në link refuzohet.
+
 ## Kufizime të PoC-së
 
 - Sesionet, nonce-t dhe sesionet e revokuara janë në memorie (humbasin në rinisje). Të dhënat akademike ruhen në skedarin e enkriptuar DAR vetëm nëse `DATA_ENCRYPTION_KEY` është vendosur.
