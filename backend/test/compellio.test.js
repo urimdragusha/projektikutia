@@ -317,7 +317,7 @@ describe('SEMS + Compellio Registry — nota regjistrohet si TAR dhe verifikohet
     const failed = await grade(cookie, 1, 8);
     assert.equal(failed.res.status, 502);
     assert.equal(failed.json.error.code, 'REGISTRY_FAILED');
-    assert.equal(deps.sems.students[0].grades.BC.value, null, 'asnjë notë pa regjistrim në Compellio');
+    assert.equal(deps.sems.students[0].grades.PR.value, null, 'asnjë notë pa regjistrim në Compellio');
 
     fake.state.failWrites = false;
     assert.equal((await grade(cookie, 1, 8)).res.status, 200, 'profesori mund të riprovojë');

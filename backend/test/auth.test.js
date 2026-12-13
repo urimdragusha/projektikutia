@@ -203,8 +203,8 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
 
     const ok = await signedGrade(professor, login.cookie, 3, 8);
     assert.equal(ok.res.status, 200);
-    assert.equal(deps.sems.students[2].grades.BC.value, 8);
-    assert.equal(deps.sems.students[2].grades.BC.by, professor.address);
+    assert.equal(deps.sems.students[2].grades.PR.value, 8);
+    assert.equal(deps.sems.students[2].grades.PR.by, professor.address);
 
     // Qasja hiqet on-chain (JWT mbetet kriptografikisht i vlefshëm).
     chain.setRole(professor.address, null);
@@ -212,7 +212,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     const blocked = await signedGrade(professor, login.cookie, 3, 10);
     assert.equal(blocked.res.status, 403);
     assert.equal(blocked.json.error.code, 'ACCESS_REVOKED');
-    assert.equal(deps.sems.students[2].grades.BC.value, 8, 'nota NUK duhet të ndryshojë pas heqjes së qasjes');
+    assert.equal(deps.sems.students[2].grades.PR.value, 8, 'nota NUK duhet të ndryshojë pas heqjes së qasjes');
 
     // Edhe pas rikthimit të rolit, token-i i vjetër mbetet i revokuar (jti në listën e zezë).
     chain.setRole(professor.address, 'PROFESSOR');
@@ -351,7 +351,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     const stale = await call('/api/sems/grade', { method: 'POST', cookie: prof.cookie, body: body(message.timestamp - 3600, mine) });
     assert.equal(stale.res.status, 400);
     assert.equal(stale.json.error.code, 'SIGNATURE_EXPIRED');
-    assert.equal(deps.sems.students[0].grades.BC.value, null, 'asnjë notë pa nënshkrim të vlefshëm');
+    assert.equal(deps.sems.students[0].grades.PR.value, null, 'asnjë notë pa nënshkrim të vlefshëm');
 
     const first = await call('/api/sems/grade', { method: 'POST', cookie: prof.cookie, body: body(message.timestamp, mine) });
     assert.equal(first.res.status, 200);
@@ -391,7 +391,7 @@ describe('SEMS — Autentifikimi Zero-Trust pa fjalëkalime', () => {
     assert.equal(noReason.json.error.code, 'REASON_REQUIRED');
     const noChange = await signedGrade(professor, prof.cookie, 1, 8, 'asnjë ndryshim');
     assert.equal(noChange.json.error.code, 'NO_CHANGE');
-    assert.equal(deps.sems.students[0].grades.BC.value, 8, 'pa arsye nota nuk ndryshon');
+    assert.equal(deps.sems.students[0].grades.PR.value, 8, 'pa arsye nota nuk ndryshon');
 
     const revised = await signedGrade(professor, prof.cookie, 1, 10, 'Gabim në përmbledhjen e pikëve');
     assert.equal(revised.res.status, 200);

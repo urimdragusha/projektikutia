@@ -31,6 +31,14 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const e = data?.error;
+    // 502/503/504 pa JSON vjen nga proxy-ja e Vite-it: backend-i (porta 4000) nuk po punon.
+    if (!e && [502, 503, 504].includes(res.status)) {
+      throw new ApiError(
+        res.status,
+        'BACKEND_DOWN',
+        `Backend-i i SEMS nuk po përgjigjet (HTTP ${res.status}). Shiko dritaren "SEMS Backend" për gabimin, ose rinis me stop.bat dhe start.bat.`,
+      );
+    }
     throw new ApiError(res.status, e?.code ?? 'HTTP_' + res.status, e?.message ?? `Gabim HTTP ${res.status}`);
   }
   return data;

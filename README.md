@@ -22,6 +22,18 @@ edhe sesioni aktiv ndërpritet menjëherë.
 
 ---
 
+## 🇬🇧 Quick start (English, for the jury)
+
+SEMS-ChainAuth is a passwordless academic portal (BlockJump 2026, Challenge 3 – Cybersecurity). Login is a wallet signature (SIWE), roles live in the `ChainAuth.sol` contract, and **every grade is signed by the professor (EIP-712) and registered as a TAR in the Compellio Registry API**; a changed grade needs a reason and becomes a new TAR version. Anyone can verify a grade without logging in.
+
+1. Install **Node.js LTS** and **Docker Desktop**, open Docker Desktop and wait for *Engine running*.
+2. Windows: double-click **`start.bat`**. It installs packages, creates `backend/.env`, starts the local Compellio Registry (`registry/docker-compose.yml`: `ghcr.io/compellio/dcap-web` + Anvil), the backend (port 4000) and the frontend, and opens **http://localhost:5173**. macOS/Linux: see *Nisja manuale* below. The backend window must print `Compellio Registry (LIVE)`; without Docker it falls back to a simulated registry and grades show "(mock)".
+3. Demo flow: **Demo si student** → *Provimet* → **Paraqit** "Programimi për rrjete" → **Dil** → **Demo si profesor** → choose a grade → **Nënshkruaj & ruaj** (shows *Compellio TAR v1*) → change it with a reason (*TAR v2*) → **Dil** → **Demo si student** → **Ndaj / QR** → open the link in a private window: **"Nota është e verifikuar"** (grade verified). Editing the grade inside the link makes verification fail.
+4. Tests: `cd backend && npm install && npm test` (54 tests). Against the real Registry: `docker compose -f registry/docker-compose.yml up -d`, then `COMPELLIO_LIVE_URL=http://localhost:8080 npm run test:live`.
+5. MetaMask login with the jury wallet: see *Për jurinë* below (the private key is sent in the submission form, not stored in the repo). Stop everything with **`stop.bat`**.
+
+---
+
 ## ▶ Nisja me një klik (Windows)
 
 > Kërkohet vetëm **Node.js LTS** (https://nodejs.org). MetaMask nuk është i nevojshëm për demo.
@@ -303,7 +315,7 @@ Ky test regjistron një notë si TAR real, e ndryshon (v2), verifikon checksum-i
 U kalua me `ghcr.io/compellio/dcap-web` më 9.12.2026. Gjetjet nga Registry-i real: checksum = SHA-256 e tekstit që kthen
 `/api/v1/TAR/version/canonicalized/{tarId}:{v}`, dhe kontrata i numëron versionet nga 0 (`getChecksum(version - 1)`).
 
-50 teste. Plani mësimor (2): lëndët reale të semestrave dhe migrimi i DAR-it të vjetër. Afati dhe ankesat (9): fazat e afatit me orë të simuluar, paraqitje pas mbylljes, notë pas mbylljes pa ankesë, rrjedha e plotë e ankesës së pranuar, afati i ankesës, ankesë e dyfishtë, lëndë e huaj, ruajtja në DAR, konfigurim i pavlefshëm. Verifikimi sipas udhëzuesit (4): JCS (RFC 8785), leximi i checksum-it nga kontrata e TAR-it me `eth_call`, TAR i ndryshuar jashtë zinxhirit → `MISMATCH`.
+54 teste. Plani mësimor (2): lëndët reale të semestrave dhe migrimi i DAR-it të vjetër. Afati dhe ankesat (9): fazat e afatit me orë të simuluar, paraqitje pas mbylljes, notë pas mbylljes pa ankesë, rrjedha e plotë e ankesës së pranuar, afati i ankesës, ankesë e dyfishtë, lëndë e huaj, ruajtja në DAR, konfigurim i pavlefshëm. Verifikimi sipas udhëzuesit (4): JCS (RFC 8785), leximi i checksum-it nga kontrata e TAR-it me `eth_call`, TAR i ndryshuar jashtë zinxhirit → `MISMATCH`.
 Compellio (9): Registry lokal pa autentifikim dhe pa regjistrime paralele, klienti HTTP kundrejt një serveri që imiton Registry API-n (Token, `x-session-key`, rihyrje pas `401`, POST/PUT/GET TAR),
 nota → TAR dhe ndryshimi → version 2, notë e manipuluar → `MISMATCH`, Registry jashtë funksionit (`502` në shkrim, `UNAVAILABLE` në verifikim),
 rindërtimi i mock-ut pas rinisjes (DAR) dhe zgjedhja e modalitetit nga konfigurimi.
